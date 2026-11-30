@@ -492,14 +492,14 @@ public class Config {
     }
     
     public SamplingMode getSamplingMode(){
-        if (sampleInterval <=0 ){
+        if ((sampleInterval<=0) && !App.isBlocking()) {
             return SamplingMode.MONITOR;
         }
         return SamplingMode.POLLING;
     }
 
     public double getSamplingInterval(){
-        if (sampleInterval <=0) {
+        if ((sampleInterval<=0) && !App.isBlocking()) {
             return 0;
         }
         return Math.max(sampleInterval, MIN_SAMPLE_INTEVAL);

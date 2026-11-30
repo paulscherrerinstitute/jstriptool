@@ -75,7 +75,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
     
     void addValue(Channel pv, ChannelValue value){
-        if (isStarted() && (value!=null) &&(pv != null)) {
+        if (isRunning() && (value!=null) &&(pv != null)) {
             synchronized (cache) {
                 cache.put(pv, value);
             }
@@ -371,9 +371,15 @@ public class GraphPanel extends javax.swing.JPanel {
 
 
 
-    boolean isStarted() {
+    boolean isRunning() {
         return (config != null) && (getSeriesCount() > 0);
     }
+    
+    
+    boolean isStarted() {
+        return (config != null) ;
+    }    
+
 
     void updateAsync(Channel channel) {
         if (channel != null){
@@ -388,7 +394,7 @@ public class GraphPanel extends javax.swing.JPanel {
 
 
     public void setEnabled(int index, boolean value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             boolean enabled = config.curves[index].isEnabled();
             if (enabled!=value){
                 if (App.isSimulated()) {
@@ -414,7 +420,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setLog(int index, boolean value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             config.curves[index].scale = value ? Config.Scale.logarithmic : Config.Scale.linear;
             plotPanel.series.get(index).plotSeries.setLogaritimic(value);
             panelSeriesSet.updateSeries(index);
@@ -422,7 +428,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setPrec(int index, int value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             config.curves[index].precision = value;
             plotPanel.series.get(index).plotSeries.setPrecision(value);
             panelSeriesSet.updateSeries(index);
@@ -430,7 +436,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setRange(int index, double min,  double max) {
-        if (isStarted() && index < config.getNumberCurves()) {            
+        if (isRunning() && index < config.getNumberCurves()) {            
             plotPanel.series.get(index).plotSeries.setRange(min, max);
             config.curves[index].min = min;
             config.curves[index].max = max;
@@ -439,7 +445,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setUnits(int index, String value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             config.curves[index].units = value;
             plotPanel.series.get(index).plotSeries.setUnits(value);
             panelSeriesSet.updateSeries(index);
@@ -447,7 +453,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setDesc(int index, String value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             config.curves[index].comment = value;
             plotPanel.series.get(index).plotSeries.setDesc(value);
             panelSeriesSet.updateSeries(index);
@@ -455,7 +461,7 @@ public class GraphPanel extends javax.swing.JPanel {
     }
 
     public void setColor(int index, Color value) {
-        if (isStarted() && index < config.getNumberCurves()) {
+        if (isRunning() && index < config.getNumberCurves()) {
             var deepColor = (value==null) ? new Config.DeepColor() : new Config.DeepColor(value);
             config.colors[index] = deepColor;
             plotPanel.series.get(index).plotSeries.setColor(value);
@@ -555,7 +561,7 @@ public class GraphPanel extends javax.swing.JPanel {
         Config config = App.getConfig();
         if (config != null) {
             if ((index >= 0) && (index <= config.getNumberCurves())) {
-                if (isStarted() && (index < config.getNumberCurves())) {
+                if (isRunning() && (index < config.getNumberCurves())) {
                     stop();
                 }
                 if (config.getNumberCurves() >= Config.MAX_NUMBER_PLOTS) {
@@ -573,7 +579,7 @@ public class GraphPanel extends javax.swing.JPanel {
                 c.max = max;
                 c.units = units;
                 c.comment = desc;
-                if (!isStarted()) {
+                if (!isRunning()) {
                     start();
                 } else {
                     addSeries(c, config.colors[index].toColor(), index);
@@ -594,7 +600,7 @@ public class GraphPanel extends javax.swing.JPanel {
                 }
                 config.removeCurve(index);
 
-                if (!isStarted() && (config.getNumberCurves() > 0)) {
+                if (!isRunning() && (config.getNumberCurves() > 0)) {
                     start();
                 }
             }

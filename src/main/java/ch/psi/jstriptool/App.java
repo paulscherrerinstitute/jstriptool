@@ -23,6 +23,7 @@ import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JFrame;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import static javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE;
 import static javax.swing.WindowConstants.HIDE_ON_CLOSE;
@@ -472,16 +473,20 @@ public class App {
         //Loads default configuration
         String[] defaults = new String[]{getArgumentValue("default"), System.getenv("STRIP_SITE_DEFAULTS")};
         for (String filename : defaults) {
-
             if (filename != null) {
                 File defaultConfigFile = new File(expandUserHome(filename));
                 if (defaultConfigFile.exists()) {
                     System.out.println("Default file: " + filename);
-                    defaultConfig = new Config();
-                    defaultConfig.open(defaultConfigFile);
+                    try{
+                        defaultConfig = new Config();
+                        defaultConfig.open(defaultConfigFile);
+                    } catch (IOException ex){      
+                        System.out.println("Error opening defaults file - " + defaultConfigFile + ": " + ex);                        
+                    }
                 } else {
                     System.out.println("Default file not found: " + filename);
                 }
+                break;
             }
         }
 
@@ -598,23 +603,25 @@ public class App {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(System.in))) {
                 while (true) {
                     System.out.print(cursor);
-                    String statement = null;
+                    String line = null;
                     try {
-                        statement = reader.readLine();
+                        line = reader.readLine();
                     } catch (IOException ex) {
                     }
-                    if (statement == null) {
+                    if (line == null) {
                         break;
                     }
-
-                    try {
-                        Object ret = executeStatement(statement);
-                        if (ret != null) {
-                            System.out.println(ret);
-                        }
-                    } catch (Exception ex) {
-                        ex.printStackTrace();
-                    }
+                    String statement = line;
+                    SwingUtilities.invokeAndWait(() -> {
+                        try {
+                            Object ret = executeStatement(statement);
+                            if (ret != null) {
+                                System.out.println(ret);
+                            }
+                        } catch (Exception ex) {
+                            ex.printStackTrace();
+                        }                        
+                    });                   
                 }
             }
         }
@@ -635,8 +642,7 @@ public class App {
                     configPanel.removeChannel(configPanel.getIndex(tokens[1]));
                     return "Ok";
                 case "range":
-                    configPanel.setChannelMin(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]));
-                    configPanel.setChannelMax(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[3]));
+                    configPanel.setChannelRange(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]),Double.valueOf(tokens[3]));
                     return "Ok";
                 case "min":
                     configPanel.setChannelMin(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]));

@@ -9,7 +9,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.epics.ca.Context;
-import org.epics.ca.Listener;
 import org.epics.ca.Monitor;
 import org.epics.ca.data.Graphic;
 import org.epics.ca.data.Timestamped;
@@ -82,7 +81,7 @@ public class Channel implements AutoCloseable {
     final AutoCloseable channel;
     final Protocol protocol;
     CompletableFuture connectionFuture;
-    boolean connected;
+    volatile boolean connected;
     Object connectionListener;
     Consumer<ChannelValue> consumer;
 
@@ -99,7 +98,6 @@ public class Channel implements AutoCloseable {
                 var listener = new ClientChannelListener(){
                     @Override
                     public void channelStateChanged(PVAChannel channel, ClientChannelState state) {
-                        System.out.println(state);
                         switch (state){
                             case CONNECTED:
                                 if (connected == false){
@@ -118,34 +116,37 @@ public class Channel implements AutoCloseable {
                     }                    
                 };
                 PVAChannel channel = getPva().getChannel(name,listener);                
-                connectionFuture = channel.connect().handle((ret, ex) -> {
+                ch = channel;
+            } else {
+                org.epics.ca.Channel<Double> channel = getCa().createChannel(name, Double.class);                
+                ch = channel;
+            }
+        } catch (Exception ex) {
+            Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error creating channel " + name + ": " + ex);
+        } 
+        this.channel = ch;
+
+        if (channel !=null) {
+            if (channel instanceof PVAChannel c) {
+                connectionFuture = c.connect().handle((ret, ex) -> {
                     connected(ex);
                     return ret;
                 });                
-                
-                ch = channel;
-            } else {
-                org.epics.ca.Channel<Double> channel = getCa().createChannel(name, Double.class);
-                if (channel != null) {
-                    connectionFuture = channel.connectAsync().handle((ret, ex) -> {
-                        System.out.println("CONNEC " + channel.getName());
-                        connected(ex);                        
-                        return ret;
-                    });
-                }                   
-                connectionListener = channel.addConnectionListener((c, state) -> {
+            } else {            
+                var c = (org.epics.ca.Channel<Double>)channel; 
+                connectionFuture = c.connectAsync().handle((ret, ex) -> {
+                    connected(ex);                        
+                    return ret;
+                });                              
+                connectionListener = c.addConnectionListener((channel, state) -> {
                     if (state){
                         connected(null);                            
                     } else {
                         disconnected();                            
                     }
                 });
-             ch = channel;
-            }
-        } catch (Exception ex) {
-            Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error creating channel " + name + ": " + ex);
+            }                
         }
-        this.channel = ch;
     }
 
     private void connected(Throwable ex) {
@@ -265,7 +266,12 @@ public class Channel implements AutoCloseable {
                 Graphic g = future.get(App.timeout, TimeUnit.MILLISECONDS);
                 org.epics.ca.Channel<String> channelDesc = getCa().createChannel(ch.getName() + ".DESC", String.class);
                 channelDesc.connectAsync().get(App.timeout, TimeUnit.MILLISECONDS);
-                String desc = channelDesc.getAsync().get(App.timeout, TimeUnit.MILLISECONDS);
+                String desc = "";
+                try{
+                    desc = channelDesc.getAsync().get(App.timeout, TimeUnit.MILLISECONDS);
+                }catch(Exception ex){
+                    Logger.getLogger(Channel.class.getName()).warning(() -> "Error reading channel " + name + " description: " + ex);
+                }
                 return ChannelMetadata.fromCa(g, desc);
             } else if (channel instanceof PVAChannel ch) {                          
                 ChannelMetadata ret =  ChannelMetadata.fromPva(ch.read("field(value,display)").get(App.timeout, TimeUnit.MILLISECONDS));

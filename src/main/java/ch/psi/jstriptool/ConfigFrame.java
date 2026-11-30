@@ -29,7 +29,7 @@ public class ConfigFrame extends javax.swing.JFrame {
                     var protocol = Protocol.valueOf(((JMenuItem)e.getSource()).getText().toUpperCase());
                     if (protocol !=  App.defaultProtocol){
                         App.defaultProtocol = protocol;
-                        if (App.getGraphPanel().isStarted()){
+                        if (App.getGraphPanel().isRunning()){
                             App.getGraphPanel().start();
                         }
                         
@@ -48,7 +48,7 @@ public class ConfigFrame extends javax.swing.JFrame {
                     var mode = TimeMode.valueOf(((JMenuItem)e.getSource()).getText().toUpperCase());
                     if (mode !=  App.timeMode){
                         App.timeMode = mode;
-                        if (App.getGraphPanel().isStarted()){
+                        if (App.getGraphPanel().isRunning()){
                             App.getGraphPanel().start();
                         }
                     }

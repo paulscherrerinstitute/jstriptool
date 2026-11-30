@@ -72,7 +72,7 @@ public class PlotPanel extends javax.swing.JPanel {
     protected static final String FIELD_SEPARATOR = "\t";
     protected static final String SERIES_SEPARATOR = LINE_SEPARATOR;
     static final double AXIS_MARGIN = 0.005;
-    final static SimpleDateFormat DATE_TIME_FORMAT = new SimpleDateFormat("dd/MM/YY HH:mm:ss.SSS");
+    final static SimpleDateFormat DATE_TIME_FORMAT = new SimpleDateFormat("dd/MM/yy HH:mm:ss.SSS");
     final static SimpleDateFormat TIME_FORMAT = new SimpleDateFormat("HH:mm:ss.S");
     final static DecimalFormat DECIMAL_FORMAT = new DecimalFormat("0.##########");
     
@@ -1413,7 +1413,10 @@ public class PlotPanel extends javax.swing.JPanel {
     public void setMarkersVisible(boolean visible) {
         markersVisible = visible;
         for (int i = 0; i < getNumberOfSeries(); i++) {
-            getRenderer(i).setDefaultShapesVisible(visible);
+            var renderer = getRenderer(i);
+            if (renderer!=null){
+                renderer.setDefaultShapesVisible(visible);
+            }
         }
         updateTooltips();
         if (isShowing()) {
@@ -1423,15 +1426,20 @@ public class PlotPanel extends javax.swing.JPanel {
 
     void updateTooltips() {
         boolean tooltips = markersVisible && !scrollMode;
-        for (int i = 0; i < getNumberOfSeries(); i++) {
+        for (int i = 0; i < getNumberOfSeries(); i++) {                
+            var renderer = getRenderer(i);
             if (tooltips) {
-                getRenderer(i).setDefaultToolTipGenerator(new StandardXYToolTipGenerator("{0} {1} {2}", TIME_FORMAT, DECIMAL_FORMAT));
+                if (renderer!=null) {
+                    getRenderer(i).setDefaultToolTipGenerator(new StandardXYToolTipGenerator("{0} {1} {2}", TIME_FORMAT, DECIMAL_FORMAT));
+                }
                 chartPanel.setDisplayToolTips(true);
                 chartPanel.getChartRenderingInfo().setEntityCollection(new StandardEntityCollection());
             } else {
                 chartPanel.getChartRenderingInfo().setEntityCollection(null);
                 chartPanel.setDisplayToolTips(false);
-                getRenderer(i).setDefaultToolTipGenerator(null);
+                if (renderer!=null) {
+                    getRenderer(i).setDefaultToolTipGenerator(null);
+                }
             }
         }
 

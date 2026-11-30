@@ -17,8 +17,10 @@ public record ChannelMetadata(String units, int precision, double low, double hi
         int precision = ((Number) g.getPrecision()).intValue();
         double low = ((Number) g.getLowerDisplay()).doubleValue();
         double high = ((Number) g.getUpperDisplay()).doubleValue();
+        //If range invalid, make auto-range
         if (high <= low) {
-            high = low + 1;
+            low = 0;
+            high = 0;
         }
         return new ChannelMetadata(units, precision, low, high, desc);
     }
@@ -38,8 +40,10 @@ public record ChannelMetadata(String units, int precision, double low, double hi
         double low = ((PVADouble) display.get("limitLow")).get();
         double high = ((PVADouble) display.get("limitHigh")).get();
         String description = ((PVAString) display.get("description")).get();
+        //If range invalid, make auto-range
         if (high <= low) {
-            high = low + 1;
+            low = 0;
+            high = 0;
         }
         return new ChannelMetadata(units, precision, low, high, description);
     }
@@ -47,4 +51,8 @@ public record ChannelMetadata(String units, int precision, double low, double hi
     static ChannelMetadata empty() {
         return new ChannelMetadata("", 0, 0, 0, "");
     }
+
+    public boolean isAutoRange() {
+        return (low==0) && (high==0);
+    }    
 };

@@ -17,7 +17,6 @@ import javax.swing.JColorChooser;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
@@ -67,14 +66,18 @@ public class ConfigPanel extends javax.swing.JPanel {
         return file;
     }
 
-    boolean isPlotting() {
-        return (App.getGraphPanel().isStarted());
-    }
-
+    boolean isPlotRunning() {
+        return (App.getGraphPanel()!= null ) && (App.getGraphPanel().isRunning());
+    }    
+    
+    boolean isPlotStarted() {
+        return (App.getGraphPanel()!= null ) && (App.getGraphPanel().isStarted());
+    }        
+    
     TableModelListener modelSeriesListener = new TableModelListener() {
         @Override
         public void tableChanged(TableModelEvent e) {
-            if (isPlotting()) {
+            if (isPlotRunning()) {
                 try {
                     if ((e.getType() == TableModelEvent.UPDATE) && (e.getFirstRow() == e.getLastRow())) {
                         int col = e.getColumn();
@@ -244,7 +247,7 @@ public class ConfigPanel extends javax.swing.JPanel {
                     return;
                 }
             }
-            setText(value.toString());  // Default behavior
+            setText((value == null) ? "" : value.toString());
         }
     }
     
@@ -317,7 +320,7 @@ public class ConfigPanel extends javax.swing.JPanel {
                     modelSeries.addRow(data);
                     modelSeries.fireTableDataChanged();
                     updateColors();
-                    if (!App.getGraphPanel().isStarted()) {
+                    if (!App.getGraphPanel().isRunning()) {
                         App.getGraphPanel().start();
                     }
                     App.getGraphPanel().addChannel(index, channelName, true, false,
@@ -362,8 +365,6 @@ public class ConfigPanel extends javax.swing.JPanel {
         }
         modelSeries.setValueAt(min, index, COLUMN_MIN);
         modelSeries.setValueAt(max, index, COLUMN_MAX);
-        //App.getGraphPanel().setMin(index, min);    
-        //App.getGraphPanel().setMax(index, max);    
     }
 
     public void setChannelMin(int index, double value) throws Exception {
@@ -371,7 +372,6 @@ public class ConfigPanel extends javax.swing.JPanel {
             throw new Exception("Invalid channel index");
         }
         modelSeries.setValueAt(value, index, COLUMN_MIN);
-        //App.getGraphPanel().setMin(index, value); 
     }
 
     public void setChannelMax(int index, double value) throws Exception {
@@ -379,7 +379,6 @@ public class ConfigPanel extends javax.swing.JPanel {
             throw new Exception("Invalid channel index");
         }
         modelSeries.setValueAt(value, index, COLUMN_MAX);
-        //App.getGraphPanel().setMax(index, value);    
     }
 
     public void setChannelLog(int index, boolean value) throws Exception {
@@ -1015,8 +1014,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerRedrawIntervalStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerRedrawIntervalStateChanged
         try {
-            if (App.getGraphPanel()!=null){
-               App.getGraphPanel().setRedrawInterval((Double) spinnerRedrawInterval.getValue());
+            var interval = (Double) spinnerRedrawInterval.getValue();            
+            if (isPlotStarted()){
+               App.getGraphPanel().setRedrawInterval(interval);
+            } else {
+                config.refreshInterval =  interval;
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
@@ -1025,8 +1027,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerBufferSizeStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerBufferSizeStateChanged
         try {
-            if (App.getGraphPanel()!=null){
-                App.getGraphPanel().setNumSamples((Integer) spinnerBufferSize.getValue());
+            var numSamples = (Integer) spinnerBufferSize.getValue();            
+            if (isPlotStarted()){
+                App.getGraphPanel().setNumSamples(numSamples);
+            } else {
+                config.numSamples = numSamples;
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
@@ -1035,8 +1040,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerSampleIntervalStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerSampleIntervalStateChanged
         try {
-            if (App.getGraphPanel()!=null){
-                App.getGraphPanel().setSampleInterval((Double) spinnerSampleInterval.getValue());
+            var interval = (Double) spinnerSampleInterval.getValue();            
+            if (isPlotStarted()){
+                App.getGraphPanel().setSampleInterval(interval);
+            } else {
+                config.sampleInterval =  interval;
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
@@ -1049,9 +1057,12 @@ public class ConfigPanel extends javax.swing.JPanel {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
                 timespan += ((Integer) spinnerHour.getValue()) * 3600;
-                App.getGraphPanel().setTimespan(timespan);
+                if (isPlotStarted()){
+                    App.getGraphPanel().setTimespan(timespan);
+                } else {
+                    config.timespan=timespan;
+                }                
             }
-
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
         }
@@ -1063,7 +1074,11 @@ public class ConfigPanel extends javax.swing.JPanel {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
                 timespan += ((Integer) spinnerHour.getValue()) * 3600;
-                App.getGraphPanel().setTimespan(timespan);
+                if (isPlotStarted()){
+                    App.getGraphPanel().setTimespan(timespan);
+                } else {
+                    config.timespan=timespan;                
+                }
             }
 
         } catch (Exception ex) {
@@ -1076,8 +1091,12 @@ public class ConfigPanel extends javax.swing.JPanel {
             if (!updatingSpinners) {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
-                timespan += ((Integer) spinnerHour.getValue()) * 3600;
-                App.getGraphPanel().setTimespan(timespan);
+                timespan += ((Integer) spinnerHour.getValue()) * 3600;                
+                if (isPlotStarted()){
+                    App.getGraphPanel().setTimespan(timespan);
+                } else {
+                    config.timespan=timespan;
+                }
             }
 
         } catch (Exception ex) {
@@ -1087,36 +1106,54 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void panelColorGridMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_panelColorGridMouseClicked
         Color c = JColorChooser.showDialog(this, "Choose a Color", getConfig().grid.toColor());
-        if (c != null) {
+        if (c != null) {            
             panelColorGrid.setBackground(c);
-            App.getGraphPanel().setGridColor(c);
+            if (isPlotStarted()){
+                App.getGraphPanel().setGridColor(c);
+            } else {
+                config.grid = new Config.DeepColor(c);
+            }
         }
     }//GEN-LAST:event_panelColorGridMouseClicked
 
     private void panelColorForegroundMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_panelColorForegroundMouseClicked
         Color c = JColorChooser.showDialog(this, "Choose a Color", getConfig().foreground.toColor());
-        if (c != null) {
+        if (c != null) {            
             panelColorForeground.setBackground(c);
-            App.getGraphPanel().setForegroundColor(c);
+            if (isPlotStarted()){
+                App.getGraphPanel().setForegroundColor(c);
+            } else {
+                config.foreground = new Config.DeepColor(c);
+            }
         }
     }//GEN-LAST:event_panelColorForegroundMouseClicked
 
     private void panelColorBackgroundMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_panelColorBackgroundMouseClicked
         Color c = JColorChooser.showDialog(this, "Choose a Color", getConfig().background.toColor());
         if (c != null) {
-            panelColorBackground.setBackground(c);
-            App.getGraphPanel().setBackgroundColor(c);
+            config.background = new Config.DeepColor(c);            
+            if (isPlotStarted()){
+                App.getGraphPanel().setBackgroundColor(c);
+            } else {
+                panelColorBackground.setBackground(c);
+            }
         }
     }//GEN-LAST:event_panelColorBackgroundMouseClicked
 
     private void buttonSystemColorsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonSystemColorsActionPerformed
-        try {
-            panelColorForeground.setBackground(null);
-            App.getGraphPanel().setForegroundColor(null);
-            panelColorBackground.setBackground(null);
-            App.getGraphPanel().setBackgroundColor(null);
+        try {            
+            panelColorForeground.setBackground(null);            
+            panelColorBackground.setBackground(null);            
             panelColorGrid.setBackground(null);
-            App.getGraphPanel().setGridColor(null);
+            if (isPlotStarted()){
+                App.getGraphPanel().setGridColor(null);
+                App.getGraphPanel().setBackgroundColor(null);
+                App.getGraphPanel().setForegroundColor(null);
+            } else {
+                config.grid = new Config.DeepColor();
+                config.foreground = new Config.DeepColor();
+                config.background = new Config.DeepColor();                
+            }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
         }
@@ -1124,8 +1161,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void comboColorYActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comboColorYActionPerformed
         try {
-            if (App.getGraphPanel() != null) {
-                App.getGraphPanel().setLabelColorAxisY(LabelColorAxisY.values()[comboColorY.getSelectedIndex()]);
+            var colorY = LabelColorAxisY.values()[comboColorY.getSelectedIndex()];            
+            if (isPlotStarted()){
+                App.getGraphPanel().setLabelColorAxisY(colorY);
+            } else {
+                config.axisYcolorStat = colorY;
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
@@ -1134,8 +1174,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void comboGridXActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comboGridXActionPerformed
         try {
-            if (App.getGraphPanel() != null) {
-                App.getGraphPanel().setGridX(GridVisibility.values()[comboGridX.getSelectedIndex()]);
+            var visibility = GridVisibility.values()[comboGridX.getSelectedIndex()];            
+            if (isPlotStarted()){
+                App.getGraphPanel().setGridX(visibility);
+            } else {
+                config.gridXon = visibility;
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
@@ -1144,7 +1187,12 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerLineWidthStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerLineWidthStateChanged
         try {
-            App.getGraphPanel().setLineWidth((Integer) spinnerLineWidth.getValue());
+            var width = (Integer) spinnerLineWidth.getValue();         
+            if (isPlotStarted()){
+                App.getGraphPanel().setLineWidth(width);
+            } else {
+                config.graphLineWidth = width;
+            }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
         }
@@ -1152,8 +1200,11 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void comboGridYActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_comboGridYActionPerformed
         try {
-            if (App.getGraphPanel() != null) {
-                App.getGraphPanel().setGridY(GridVisibility.values()[comboGridY.getSelectedIndex()]);
+            var visibility = GridVisibility.values()[comboGridY.getSelectedIndex()];            
+            if (isPlotStarted()){
+                App.getGraphPanel().setGridY(visibility);
+            } else {
+                config.gridYon = visibility;            
             }
         } catch (Exception ex) {
             SwingUtils.showException(this, ex);
