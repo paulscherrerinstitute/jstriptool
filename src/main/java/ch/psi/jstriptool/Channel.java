@@ -9,9 +9,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.epics.ca.Context;
+import org.epics.ca.Listener;
 import org.epics.ca.Monitor;
 import org.epics.ca.data.Graphic;
 import org.epics.ca.data.Timestamped;
+import org.epics.pva.client.ClientChannelListener;
+import org.epics.pva.client.ClientChannelState;
 import org.epics.pva.client.PVAChannel;
 import org.epics.pva.client.PVAClient;
 import org.epics.pva.data.PVAStructure;
@@ -80,6 +83,8 @@ public class Channel implements AutoCloseable {
     final Protocol protocol;
     CompletableFuture connectionFuture;
     boolean connected;
+    Object connectionListener;
+    Consumer<ChannelValue> consumer;
 
     public Channel(String channelName) {
         name = getChannelName(channelName);
@@ -91,21 +96,51 @@ public class Channel implements AutoCloseable {
             }
 
             if (protocol == Protocol.PVA) {
-                PVAChannel channel = getPva().getChannel(name);
+                var listener = new ClientChannelListener(){
+                    @Override
+                    public void channelStateChanged(PVAChannel channel, ClientChannelState state) {
+                        System.out.println(state);
+                        switch (state){
+                            case CONNECTED:
+                                if (connected == false){
+                                    connected(null);
+                                    if (consumer!=null){
+                                        setMonitor(consumer);
+                                    }
+                                }
+                                break;
+                            case INIT:
+                            case CLOSING:
+                            case CLOSED:
+                                disconnected();  
+                                break;
+                        }                            
+                    }                    
+                };
+                PVAChannel channel = getPva().getChannel(name,listener);                
                 connectionFuture = channel.connect().handle((ret, ex) -> {
                     connected(ex);
                     return ret;
-                });
+                });                
+                
                 ch = channel;
             } else {
                 org.epics.ca.Channel<Double> channel = getCa().createChannel(name, Double.class);
                 if (channel != null) {
                     connectionFuture = channel.connectAsync().handle((ret, ex) -> {
-                        connected(ex);
+                        System.out.println("CONNEC " + channel.getName());
+                        connected(ex);                        
                         return ret;
                     });
-                }
-                ch = channel;
+                }                   
+                connectionListener = channel.addConnectionListener((c, state) -> {
+                    if (state){
+                        connected(null);                            
+                    } else {
+                        disconnected();                            
+                    }
+                });
+             ch = channel;
             }
         } catch (Exception ex) {
             Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error creating channel " + name + ": " + ex);
@@ -114,14 +149,24 @@ public class Channel implements AutoCloseable {
     }
 
     private void connected(Throwable ex) {
-        if (ex == null) {
-            Logger.getLogger(GraphFrame.class.getName()).fine(() -> "Connected to channel: " + name);
-            connected = true;
-            onConnection();
-        } else {
-            Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error connecting to channel " + name + ": " + ex);
+        if (connected == false){
+            if (ex == null) {
+                Logger.getLogger(GraphFrame.class.getName()).fine(() -> "Connected to channel: " + name);
+                connected = true;
+                onConnected();
+            } else {
+                Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error connecting to channel " + name + ": " + ex);
+            }
         }
     }
+    
+    private void disconnected() {
+        if (connected == true){
+            Logger.getLogger(GraphFrame.class.getName()).fine(() -> "Disconnected from channel: " + name);
+            connected = false;
+            onDisconnected();
+        }
+    }    
 
     public void waitConnected() throws TimeoutException, InterruptedException, ExecutionException {
         if (connectionFuture != null) {
@@ -134,6 +179,7 @@ public class Channel implements AutoCloseable {
     }
 
     public void setMonitor(Consumer<ChannelValue> consumer) {
+        this.consumer = consumer;
         try {
             if (channel instanceof PVAChannel ch) {
                 ch.subscribe("field(value,alarm,timeStamp)", (PVAChannel channel1, BitSet changed, BitSet overrun, PVAStructure structure) -> {
@@ -234,14 +280,19 @@ public class Channel implements AutoCloseable {
         return ChannelMetadata.empty();
     }
 
-    protected void onConnection() {
-
+    protected void onConnected() {
     }
 
+    protected void onDisconnected() {
+    }
+
+    
     public void close() {
         if (channel != null) {
             try {
                 Logger.getLogger(Channel.class.getName()).fine(() -> "Disconnected channel: " + name);
+                connectionListener = null;
+                consumer = null;
                 channel.close();
             } catch (Exception ex) {
                 System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);

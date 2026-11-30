@@ -207,8 +207,8 @@ public final class Series {
 
     private boolean connected;
 
-    public void setConnected() {
-        connected = true;
+    public void setConnected(boolean connected) {
+        this.connected = connected;
     }
 
     public boolean isConnected() {

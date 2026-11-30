@@ -50,8 +50,8 @@ public class GraphPanel extends javax.swing.JPanel {
 
         if (!App.isSimulated()) {
             Channel pv = new Channel(c.name) {
-                protected void onConnection() {
-                    series.setConnected();
+                protected void onConnected() {
+                    series.setConnected(true);
                     if (!blocking) {
                         if (c.isEnabled()) {
                             updateAsync(this);
@@ -60,7 +60,9 @@ public class GraphPanel extends javax.swing.JPanel {
                             addValue(this, value);
                         });
                     }
-
+                }
+                protected void onDisconnected() {
+                    series.setConnected(false);
                 }
             };
             synchronized (cache) {
