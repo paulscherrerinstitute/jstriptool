@@ -375,6 +375,7 @@ public class Config {
     }
 
     public void load(String[] channels) throws Exception {
+        //TODO: Channel loading is blocking, but must conclude before GraphPanel.start
         timespan = 20 * 60;
         for (int i = 0; i < Math.min(channels.length, MAX_NUMBER_PLOTS) ; i++) {
             if ((channels[i] != null) && !channels[i].isBlank()) {

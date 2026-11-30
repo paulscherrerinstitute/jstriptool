@@ -17,6 +17,8 @@ import javax.swing.JColorChooser;
 import javax.swing.JLabel;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -32,7 +34,8 @@ public class ConfigPanel extends javax.swing.JPanel {
     File file;
     final DefaultTableModel modelSeries;
     Config config;
-    volatile boolean updating;
+    volatile boolean updatingSpinners;
+    volatile boolean updatingChannel;
 
     final int COLUMN_NAME = 0;
     final int COLUMN_ENABLED = 1;
@@ -121,7 +124,7 @@ public class ConfigPanel extends javax.swing.JPanel {
     }
 
     protected void updateButtons() {
-        boolean editing = true;        
+        boolean editing = !updatingChannel;        
         int rows = modelSeries.getRowCount();
         int cur = tableSeries.getSelectedRow();
         buttonUp.setEnabled((rows > 0) && (cur > 0) && editing);
@@ -263,13 +266,13 @@ public class ConfigPanel extends javax.swing.JPanel {
         spinnerRedrawInterval.setValue(config.refreshInterval);
         spinnerBufferSize.setValue(config.numSamples);
 
-        updating = true;
+        updatingSpinners = true;
         try {
             spinnerHour.setValue(config.timespan / 3600);
             spinnerMin.setValue((config.timespan % 3600) / 60);
             spinnerSec.setValue(config.timespan % 60);
         } finally {
-            updating = false;
+            updatingSpinners = false;
         }
 
         if (modelSeries.getRowCount() != config.getNumberCurves()) {
@@ -297,23 +300,40 @@ public class ConfigPanel extends javax.swing.JPanel {
         if (modelSeries.getRowCount() >= Config.MAX_NUMBER_PLOTS) {
             throw new Exception("Maximum number of plots reached: " + Config.MAX_NUMBER_PLOTS);
         }
-        var metadata = Channel.readMetadata(channelName);
-
-        Object[] data = new Object[]{channelName, Boolean.TRUE, Boolean.FALSE,
-            metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description(),
-            Config.getStringFromColor(config.colors[modelSeries.getRowCount()].toColor())};
-        int index = modelSeries.getRowCount();
-        modelSeries.addRow(data);
-        //}
-        modelSeries.fireTableDataChanged();
+        
+        SwingWorker<ChannelMetadata, Void> worker = new SwingWorker<>() {
+            @Override
+            protected ChannelMetadata doInBackground() throws Exception {
+                return Channel.readMetadata(channelName);
+            }
+            @Override
+            protected void done() {
+                try {              
+                    var metadata = get();
+                    Object[] data = new Object[]{channelName, Boolean.TRUE, Boolean.FALSE,
+                        metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description(),
+                        Config.getStringFromColor(config.colors[modelSeries.getRowCount()].toColor())};
+                    int index = modelSeries.getRowCount();
+                    modelSeries.addRow(data);
+                    modelSeries.fireTableDataChanged();
+                    updateColors();
+                    if (!App.getGraphPanel().isStarted()) {
+                        App.getGraphPanel().start();
+                    }
+                    App.getGraphPanel().addChannel(index, channelName, true, false,
+                            metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description());
+                    
+                } catch (Exception ex) {
+                    SwingUtils.showException(ConfigPanel.this, ex);
+                } finally {
+                    updatingChannel=false;
+                    updateButtons();                    
+                }                        
+            }
+        };
+        updatingChannel=true;
         updateButtons();
-        updateColors();
-        if (!App.getGraphPanel().isStarted()) {
-            App.getGraphPanel().start();
-        }
-
-        App.getGraphPanel().addChannel(index, channelName, true, false,
-                metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description());
+        worker.execute();                        
     }
 
     public void removeChannel(int index) throws Exception {
@@ -325,6 +345,16 @@ public class ConfigPanel extends javax.swing.JPanel {
         updateButtons();
         updateColors();
     }
+    
+    
+    public String getSelectedChannel() {
+        int row= tableSeries.getSelectedRow();
+        if (row >=0) {
+            return (String)modelSeries.getValueAt(row, 0);
+        }
+        return null;
+    }
+    
 
     public void setChannelRange(int index, double min, double max) throws Exception {
         if ((index < 0) || (index >= modelSeries.getRowCount())) {
@@ -1015,7 +1045,7 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerHourStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerHourStateChanged
         try {
-            if (!updating) {
+            if (!updatingSpinners) {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
                 timespan += ((Integer) spinnerHour.getValue()) * 3600;
@@ -1029,7 +1059,7 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerMinspinnerHourStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerMinspinnerHourStateChanged
         try {
-            if (!updating) {
+            if (!updatingSpinners) {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
                 timespan += ((Integer) spinnerHour.getValue()) * 3600;
@@ -1043,7 +1073,7 @@ public class ConfigPanel extends javax.swing.JPanel {
 
     private void spinnerSecspinnerHourStateChanged(javax.swing.event.ChangeEvent evt) {//GEN-FIRST:event_spinnerSecspinnerHourStateChanged
         try {
-            if (!updating) {
+            if (!updatingSpinners) {
                 int timespan = (Integer) spinnerSec.getValue();
                 timespan += ((Integer) spinnerMin.getValue()) * 60;
                 timespan += ((Integer) spinnerHour.getValue()) * 3600;
@@ -1131,18 +1161,42 @@ public class ConfigPanel extends javax.swing.JPanel {
     }//GEN-LAST:event_comboGridYActionPerformed
 
     private void buttonUpdateActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonUpdateActionPerformed
-        try {
-            int row= tableSeries.getSelectedRow();
-            var metadata = Channel.readMetadata((String)modelSeries.getValueAt(row, 0));
-            modelSeries.setValueAt(metadata.precision(), row, 3);
-            modelSeries.setValueAt(metadata.low(), row, 4);
-            modelSeries.setValueAt(metadata.high(), row, 5);
-            modelSeries.setValueAt(metadata.units(), row, 6);
-            modelSeries.setValueAt(metadata.description(), row, 7);
-        } catch (Exception ex) {
-            SwingUtils.showException(this, ex);
-        }    
-                
+        int row= tableSeries.getSelectedRow();
+        String channelName = getSelectedChannel();
+        if ((row>=0) && (channelName!=null)) {
+            SwingWorker<ChannelMetadata, Void> worker = new SwingWorker<>() {
+                @Override
+                protected ChannelMetadata doInBackground() throws Exception {
+                    return Channel.readMetadata(channelName);
+                }
+                @Override
+                protected void done() {
+                    try {             
+                        if (channelName.equals(getSelectedChannel())){
+                            var metadata = get();
+                            var editor = tableSeries.getCellEditor();
+                            if (editor != null){
+                                editor.cancelCellEditing();
+                            }                                                        
+                            modelSeries.setValueAt(metadata.precision(), row, 3);
+                            modelSeries.setValueAt(metadata.low(), row, 4);
+                            modelSeries.setValueAt(metadata.high(), row, 5);
+                            modelSeries.setValueAt(metadata.units(), row, 6);
+                            modelSeries.setValueAt(metadata.description(), row, 7);
+                        }
+                    } catch (Exception ex) {
+                        SwingUtils.showException(ConfigPanel.this, ex);
+                    }finally{
+                        updatingChannel=false;
+                        updateButtons();
+                    }                       
+                }
+            };
+            updatingChannel=true;
+            updateButtons();
+            worker.execute();
+        }
+
     }//GEN-LAST:event_buttonUpdateActionPerformed
 
 

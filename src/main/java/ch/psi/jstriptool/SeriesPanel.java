@@ -1,6 +1,5 @@
 package ch.psi.jstriptool;
 
-import java.awt.Color;
 import java.awt.Font;
 import java.util.logging.Logger;
 import javax.swing.BorderFactory;
@@ -14,16 +13,12 @@ import static javax.swing.border.TitledBorder.LEADING;
 public class SeriesPanel extends javax.swing.JPanel {
 
     final Series series;
-    final Color textBackground;
-    final Color panelBackground;
     final Font font;
     String currentDisplayValue;
 
     public SeriesPanel(Series series) {
         initComponents();
         this.series = series;
-        textBackground = textInfo.getBackground();
-        panelBackground = getBackground();
         initialize();
         font = textInfo.getFont().deriveFont(11.0f);
         textInfo.setFont(font);
@@ -65,9 +60,6 @@ public class SeriesPanel extends javax.swing.JPanel {
                         getDisplayRange(series.getRangeMax()));                
             }
             desc = series.desc == null ? "" : series.desc;
-            if (desc.isEmpty()) {
-                desc = Channel.readMetadata(name).description();
-            }
             textInfo.setForeground(series.getColor());
             setToolTipText(name);
             updateBorder();
