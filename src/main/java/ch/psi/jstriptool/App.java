@@ -511,74 +511,79 @@ public class App {
 
         java.awt.EventQueue.invokeLater(new Runnable() {
             public void run() {
-                graphFrame = new GraphFrame();
-                configFrame = new ConfigFrame();
+                try {
+                    graphFrame = new GraphFrame();
+                    configFrame = new ConfigFrame();
 
-                WindowListener windowListener = new WindowAdapter() {
-                    @Override
-                    public void windowClosing(java.awt.event.WindowEvent e) {
-                        JFrame other = ((JFrame) e.getWindow()) == graphFrame ? configFrame : graphFrame;
-                        if (!other.isShowing()) {
-                            if (SwingUtils.showOption(e.getWindow(), "Close",
-                                    "Do you want to close the application?", OptionType.YesNo) == OptionResult.Yes) {
-                                System.exit(0);
+                    WindowListener windowListener = new WindowAdapter() {
+                        @Override
+                        public void windowClosing(java.awt.event.WindowEvent e) {
+                            JFrame other = ((JFrame) e.getWindow()) == graphFrame ? configFrame : graphFrame;
+                            if (!other.isShowing()) {
+                                if (SwingUtils.showOption(e.getWindow(), "Close",
+                                        "Do you want to close the application?", OptionType.YesNo) == OptionResult.Yes) {
+                                    System.exit(0);
+                                } else {
+                                    ((JFrame) e.getWindow()).setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+                                }
                             } else {
-                                ((JFrame) e.getWindow()).setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
+                                ((JFrame) e.getWindow()).setDefaultCloseOperation(HIDE_ON_CLOSE);
                             }
-                        } else {
-                            ((JFrame) e.getWindow()).setDefaultCloseOperation(HIDE_ON_CLOSE);
                         }
+                    };
+                    graphFrame.addWindowListener(windowListener);
+                    configFrame.addWindowListener(windowListener);
+
+                    if (frameSize.width > 0) {
+                        graphFrame.setSize(new Dimension(frameSize.width, graphFrame.getHeight()));
                     }
-                };
-                graphFrame.addWindowListener(windowListener);
-                configFrame.addWindowListener(windowListener);
-
-                if (frameSize.width > 0) {
-                    graphFrame.setSize(new Dimension(frameSize.width, graphFrame.getHeight()));
-                }
-                if (frameSize.height > 0) {
-                    graphFrame.setSize(new Dimension(graphFrame.getWidth(), frameSize.height));
-                }
-
-                boolean forceConfig = hasArgument("config");
-                if (startup != null) {
-                    graphFrame.setVisible(true);
-                    try {
-                        if (startupFile != null) {
-                            configFrame.open(resolveFile(startupFile));
-                        } else if (startupChannels != null) {
-                            configFrame.load(startupChannels);
-                        }
-                    } catch (Exception ex) {
-                        Logger.getLogger(App.class.getName()).log(Level.SEVERE, null, ex);
-                        if (startupFile != null) {
-                            forceConfig = true;
-                        }
+                    if (frameSize.height > 0) {
+                        graphFrame.setSize(new Dimension(graphFrame.getWidth(), frameSize.height));
                     }
-                } else if (startupChannels != null) {
 
-                }
+                    boolean forceConfig = hasArgument("config");
+                    if (startup != null) {
+                        graphFrame.setVisible(true);
+                        try {
+                            if (startupFile != null) {
+                                configFrame.open(resolveFile(startupFile));
+                            } else if (startupChannels != null) {
+                                configFrame.load(startupChannels);
+                            }
+                        } catch (Exception ex) {
+                            Logger.getLogger(App.class.getName()).log(Level.SEVERE, null, ex);
+                            if (startupFile != null) {
+                                forceConfig = true;
+                            }
+                        }
+                    } else if (startupChannels != null) {
 
-                if ((forceConfig) || (startup == null)) {
-                    configFrame.setVisible(true);
-                    configFrame.setLocationRelativeTo(null);
-                }
+                    }
 
-                for (String cmd : App.getArgumentValues("cmd")) {
-                    for (String statement : cmd.split(";")) {
-                        statement = statement.trim();
-                        if (!statement.isBlank()) {
-                            try {
-                                System.out.println("Executing command: " + statement);
-                                executeStatement(statement);
-                            } catch (Exception ex) {
-                                Logger.getLogger(App.class.getName()).log(Level.SEVERE, null, ex);
+                    if ((forceConfig) || (startup == null)) {
+                        configFrame.setVisible(true);
+                        configFrame.setLocationRelativeTo(null);
+                    }
+
+                    for (String cmd : App.getArgumentValues("cmd")) {
+                        for (String statement : cmd.split(";")) {
+                            statement = statement.trim();
+                            if (!statement.isBlank()) {
+                                try {
+                                    System.out.println("Executing command: " + statement);
+                                    executeStatement(statement);
+                                } catch (Exception ex) {
+                                    Logger.getLogger(App.class.getName()).log(Level.SEVERE, null, ex);
+                                }
                             }
                         }
                     }
-                }
-                synchronized (startLock) {
-                    startLock.notifyAll();
+                } catch (Throwable t) {
+                    Logger.getLogger(App.class.getName()).log(Level.SEVERE, "Startup failed", t);
+                } finally {
+                    synchronized (startLock) {
+                        startLock.notifyAll();
+                    }
                 }
             }
         });

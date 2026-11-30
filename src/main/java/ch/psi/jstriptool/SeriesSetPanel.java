@@ -8,6 +8,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.font.LineMetrics;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.logging.Logger;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 
@@ -109,6 +110,7 @@ public class SeriesSetPanel extends javax.swing.JPanel {
                 try {
                     sp.setVisibleRows(rows);
                 } catch (Exception ex) {
+                    Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error setting series panel visible rows: " + ex);
                 }
             }
         }
@@ -120,6 +122,7 @@ public class SeriesSetPanel extends javax.swing.JPanel {
                 try {
                     sp.update();
                 } catch (Exception ex) {
+                    Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error updating series panel: " + ex);
                 }
             }
         }

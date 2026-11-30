@@ -584,7 +584,7 @@ public class PlotPanel extends javax.swing.JPanel {
         chooser.setFileFilter(filter);
         if (chooser.showSaveDialog(PlotPanel.this) == JFileChooser.APPROVE_OPTION) {
             String fileName = chooser.getSelectedFile().getAbsolutePath();
-            if (chooser.getSelectedFile().getName().contains(".")) {
+            if (!chooser.getSelectedFile().getName().contains(".")) {
                 fileName += ".txt";
             }
             saveData(fileName);
@@ -721,7 +721,7 @@ public class PlotPanel extends javax.swing.JPanel {
                 for (int j = 0; j < values.size(); j++) {
                     List<ChannelValue> data = values.get(j);
                     int index = i - offsets[j];
-                    record[j] = (data.size() > index) && (index > 0) ? data.get(index).displayValue() : Double.NaN;
+                    record[j] = (data.size() > index) && (index >= 0) ? data.get(index).displayValue() : Double.NaN;
                 }
                 if (!Arrays.equals(last, record)) {
                     last = record;

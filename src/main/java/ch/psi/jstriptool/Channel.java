@@ -22,39 +22,46 @@ import org.epics.pva.data.PVAStructure;
 public class Channel implements AutoCloseable {
 
     static PVAClient pva;
+    private static final Object CLIENT_LOCK = new Object();
 
     public static PVAClient getPva() throws Exception {
-        if (!App.isSimulated()) {
-            if (pva == null) {
-                Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS PVA client");
-                pva = new PVAClient();
+        synchronized (CLIENT_LOCK) {
+            if (!App.isSimulated()) {
+                if (pva == null) {
+                    Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS PVA client");
+                    pva = new PVAClient();
+                }
             }
+            return pva;
         }
-        return pva;
     }
 
     static Context ca;
 
     public static Context getCa() {
-        if (!App.isSimulated()) {
-            Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS CA context");
-            if (ca == null) {
-                ca = new Context(App.getCaProperties());
+        synchronized (CLIENT_LOCK) {
+            if (!App.isSimulated()) {
+                Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS CA context");
+                if (ca == null) {
+                    ca = new Context(App.getCaProperties());
+                }
             }
+            return ca;
         }
-        return ca;
     }
 
     public static void dispose() {
-        if (ca != null) {
-            ca.close();
-            Logger.getLogger(GraphFrame.class.getName()).fine("Closed EPICS CA context");
-            ca = null;
-        }
-        if (pva != null) {
-            pva.close();
-            Logger.getLogger(GraphFrame.class.getName()).fine("Closed EPICS PVA client");
-            pva = null;
+        synchronized (CLIENT_LOCK) {
+            if (ca != null) {
+                ca.close();
+                Logger.getLogger(GraphFrame.class.getName()).fine("Closed EPICS CA context");
+                ca = null;
+            }
+            if (pva != null) {
+                pva.close();
+                Logger.getLogger(GraphFrame.class.getName()).fine("Closed EPICS PVA client");
+                pva = null;
+            }
         }
     }
 
@@ -187,6 +194,9 @@ public class Channel implements AutoCloseable {
     }
 
     public CompletableFuture<ChannelValue> getAsync() {
+        if (channel == null) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Channel was not created: " + name));
+        }
         if (channel instanceof org.epics.ca.Channel ch) {
             return ch.getAsync(Timestamped.class).thenApply(value -> {
                 return ChannelValue.fromCa((Timestamped) value);
@@ -229,11 +239,13 @@ public class Channel implements AutoCloseable {
     }
 
     public void close() {
-        try {
-            Logger.getLogger(Channel.class.getName()).fine(() -> "Disconnected channel: " + name);
-            channel.close();
-        } catch (Exception ex) {
-            System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+        if (channel != null) {
+            try {
+                Logger.getLogger(Channel.class.getName()).fine(() -> "Disconnected channel: " + name);
+                channel.close();
+            } catch (Exception ex) {
+                System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+            }
         }
     }
 }

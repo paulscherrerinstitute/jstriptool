@@ -2,6 +2,7 @@ package ch.psi.jstriptool;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.logging.Logger;
 import javax.swing.BorderFactory;
 import javax.swing.GroupLayout;
 import static javax.swing.border.TitledBorder.DEFAULT_POSITION;
@@ -119,7 +120,7 @@ public class SeriesPanel extends javax.swing.JPanel {
                 currentDisplayValue = displayValue;
             }
         } catch (Exception ex) {
-
+            Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error updating serirs panel: " + ex);
         }
     }
 

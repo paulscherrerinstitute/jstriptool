@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 
@@ -22,7 +23,8 @@ public class Config {
     public static final String EXTENSION = "stp";
     public static final String VERSION = "1.2";
     public static final int MAX_NUMBER_PLOTS = 10;
-    
+    public static final double MIN_SAMPLE_INTEVAL = 0.001;
+
     public enum SamplingMode{
         POLLING,
         MONITOR
@@ -227,126 +229,130 @@ public class Config {
         arg = arg.replaceAll(" +", " ");
         String[] pars = arg.split(" ");
         int index;
-        switch (code[0]) {
-            case "StripConfig":
-                version = arg;
-                break;
-            case "Strip":
-                switch (code[1]) {
-                    case "Time":
-                        switch (code[2]) {
-                            case "Timespan":
-                                timespan = parseInt(pars, 0);
-                                break;
-                            case "NumSamples":
-                                numSamples = parseInt(pars, 0);
-                                break;
-                            case "SampleInterval":
-                                sampleInterval = parseDouble(pars, 0);
-                                break;
-                            case "RefreshInterval":
-                                refreshInterval = parseDouble(pars, 0);
-                                break;
-                        }
-                        break;
-                    case "Color":
-                        DeepColor c = new DeepColor(parseInt(pars, 0),
-                                parseInt(pars, 1),
-                                parseInt(pars, 2));
-                        switch (code[2]) {
-                            case "Background":
-                                background = c;
-                                break;
-                            case "Foreground":
-                                foreground = c;
-                                break;
-                            case "Grid":
-                                grid = c;
-                                break;
-                            default:
-                                if (code[2].startsWith("Color")) {
-                                    index = Integer.valueOf(code[2].substring(5));
-                                    colors[index - 1] = c;
-                                }
-                                break;
-                        }
-                        break;
-                    case "Option":
-                        switch (code[2]) {
-                            case "GridXon":
-                                switch (parseInt(pars, 0)) {
-                                    case 0:
-                                        gridXon = GridVisibility.none;
-                                        break;
-                                    case 1:
-                                        gridXon = GridVisibility.some;
-                                        break;
-                                    case 2:
-                                        gridXon = GridVisibility.all;
-                                        break;
-                                }
-                                break;
-                            case "GridYon":
-                                switch (parseInt(pars, 0)) {
-                                    case 0:
-                                        gridYon = GridVisibility.none;
-                                        break;
-                                    case 1:
-                                        gridYon = GridVisibility.some;
-                                        break;
-                                    case 2:
-                                        gridYon = GridVisibility.all;
-                                        break;
-                                }
-                                break;
-                            case "AxisYcolorStat":
-                                axisYcolorStat = (parseInt(pars, 0) == 0)
-                                        ? LabelColorAxisY.foreground
-                                        : LabelColorAxisY.selectedCurve;
-                                break;
-                            case "GraphLineWidth":
-                                graphLineWidth = Math.min(parseInt(pars, 0), 10);
-                                break;
-                        }
-                        break;
-                    case "Curve":
-                        index = Integer.valueOf(code[2]);
-                        if (curves[index] == null) {
-                            curves[index] = new Curve();
-                        }
-                        switch (code[3]) {
-                            case "Name":
-                                curves[index].name = arg;
-                                break;
-                            case "Units":
-                                curves[index].units = arg;
-                                break;
-                            case "Comment":
-                                curves[index].comment = arg;
-                                break;
-                            case "Precision":
-                                curves[index].precision = parseInt(pars, 0);
-                                break;
-                            case "Min":
-                                curves[index].min = parseDouble(pars, 0);
-                                break;
-                            case "Max":
-                                curves[index].max = parseDouble(pars, 0);
-                                break;
-                            case "Scale":
-                                curves[index].scale = (parseInt(pars, 0) == 1)
-                                        ? Scale.logarithmic
-                                        : Scale.linear;
-                                break;
-                            case "PlotStatus":
-                                curves[index].plotStatus = (parseInt(pars, 0) == 0) ? false : true;
-                                break;
-                        }
-                        break;
-                }
-                break;
+        try {
+            switch (code[0]) {
+                case "StripConfig":
+                    version = arg;
+                    break;
+                case "Strip":
+                    switch (code[1]) {
+                        case "Time":
+                            switch (code[2]) {
+                                case "Timespan":
+                                    timespan = parseInt(pars, 0);
+                                    break;
+                                case "NumSamples":
+                                    numSamples = parseInt(pars, 0);
+                                    break;
+                                case "SampleInterval":
+                                    sampleInterval = parseDouble(pars, 0);
+                                    break;
+                                case "RefreshInterval":
+                                    refreshInterval = parseDouble(pars, 0);
+                                    break;
+                            }
+                            break;
+                        case "Color":
+                            DeepColor c = new DeepColor(parseInt(pars, 0),
+                                    parseInt(pars, 1),
+                                    parseInt(pars, 2));
+                            switch (code[2]) {
+                                case "Background":
+                                    background = c;
+                                    break;
+                                case "Foreground":
+                                    foreground = c;
+                                    break;
+                                case "Grid":
+                                    grid = c;
+                                    break;
+                                default:
+                                    if (code[2].startsWith("Color")) {
+                                        index = Integer.valueOf(code[2].substring(5));
+                                        colors[index - 1] = c;
+                                    }
+                                    break;
+                            }
+                            break;
+                        case "Option":
+                            switch (code[2]) {
+                                case "GridXon":
+                                    switch (parseInt(pars, 0)) {
+                                        case 0:
+                                            gridXon = GridVisibility.none;
+                                            break;
+                                        case 1:
+                                            gridXon = GridVisibility.some;
+                                            break;
+                                        case 2:
+                                            gridXon = GridVisibility.all;
+                                            break;
+                                    }
+                                    break;
+                                case "GridYon":
+                                    switch (parseInt(pars, 0)) {
+                                        case 0:
+                                            gridYon = GridVisibility.none;
+                                            break;
+                                        case 1:
+                                            gridYon = GridVisibility.some;
+                                            break;
+                                        case 2:
+                                            gridYon = GridVisibility.all;
+                                            break;
+                                    }
+                                    break;
+                                case "AxisYcolorStat":
+                                    axisYcolorStat = (parseInt(pars, 0) == 0)
+                                            ? LabelColorAxisY.foreground
+                                            : LabelColorAxisY.selectedCurve;
+                                    break;
+                                case "GraphLineWidth":
+                                    graphLineWidth = Math.min(parseInt(pars, 0), 10);
+                                    break;
+                            }
+                            break;
+                        case "Curve":
+                            index = Integer.valueOf(code[2]);
+                            if (curves[index] == null) {
+                                curves[index] = new Curve();
+                            }
+                            switch (code[3]) {
+                                case "Name":
+                                    curves[index].name = arg;
+                                    break;
+                                case "Units":
+                                    curves[index].units = arg;
+                                    break;
+                                case "Comment":
+                                    curves[index].comment = arg;
+                                    break;
+                                case "Precision":
+                                    curves[index].precision = parseInt(pars, 0);
+                                    break;
+                                case "Min":
+                                    curves[index].min = parseDouble(pars, 0);
+                                    break;
+                                case "Max":
+                                    curves[index].max = parseDouble(pars, 0);
+                                    break;
+                                case "Scale":
+                                    curves[index].scale = (parseInt(pars, 0) == 1)
+                                            ? Scale.logarithmic
+                                            : Scale.linear;
+                                    break;
+                                case "PlotStatus":
+                                    curves[index].plotStatus = (parseInt(pars, 0) == 0) ? false : true;
+                                    break;
+                            }
+                            break;
+                    }
+                    break;
+            }
+        } catch (Exception ex) {
+            String l = line;
+            Logger.getLogger(Config.class.getName()).warning(() -> "Error parsing config line - " + l  + ": "+ ex);
         }
-
     }
 
     public void open(File file) throws IOException {
@@ -370,7 +376,7 @@ public class Config {
 
     public void load(String[] channels) throws Exception {
         timespan = 20 * 60;
-        for (int i = 0; i < channels.length; i++) {
+        for (int i = 0; i < Math.min(channels.length, MAX_NUMBER_PLOTS) ; i++) {
             if ((channels[i] != null) && !channels[i].isBlank()) {
                 curves[i] = new Curve();
                 String channelName = channels[i].trim();
@@ -413,7 +419,7 @@ public class Config {
             write(out, "StripConfig", version);
             write(out, "Strip.Time.Timespan", timespan);
             write(out, "Strip.Time.NumSamples", numSamples);
-            write(out, "Strip.Time.SampleInterval", sampleInterval);
+            write(out, "Strip.Time.SampleInterval", getSamplingInterval());
             write(out, "Strip.Time.RefreshInterval", refreshInterval);
             write(out, "Strip.Color.Background", background);
             write(out, "Strip.Color.Foreground", foreground);
@@ -485,18 +491,28 @@ public class Config {
     }
     
     public SamplingMode getSamplingMode(){
-        if (sampleInterval==0){
+        if (sampleInterval <=0 ){
             return SamplingMode.MONITOR;
         }
         return SamplingMode.POLLING;
     }
+
+    public double getSamplingInterval(){
+        if (sampleInterval <=0) {
+            return 0;
+        }
+        return Math.max(sampleInterval, MIN_SAMPLE_INTEVAL);
+    }
+
+
+
 
     @Override
     public Config clone() {
         Config config = new Config();
         config.timespan = timespan;
         config.numSamples = numSamples;
-        config.sampleInterval = sampleInterval;
+        config.sampleInterval = getSamplingInterval();
         config.refreshInterval = refreshInterval;
         config.foreground = foreground;
         config.background = background;

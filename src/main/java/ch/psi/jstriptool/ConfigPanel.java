@@ -259,7 +259,7 @@ public class ConfigPanel extends javax.swing.JPanel {
         comboGridY.setSelectedIndex(config.gridYon.ordinal());
         comboColorY.setSelectedIndex(config.axisYcolorStat.ordinal());
         spinnerLineWidth.setValue(config.graphLineWidth);
-        spinnerSampleInterval.setValue(config.sampleInterval);
+        spinnerSampleInterval.setValue(config.getSamplingInterval());
         spinnerRedrawInterval.setValue(config.refreshInterval);
         spinnerBufferSize.setValue(config.numSamples);
 
@@ -293,6 +293,9 @@ public class ConfigPanel extends javax.swing.JPanel {
     public void addChannel(String channelName) throws Exception {
         if (channelName.isBlank()) {
             throw new Exception("Invalid channel name");
+        }
+        if (modelSeries.getRowCount() >= Config.MAX_NUMBER_PLOTS) {
+            throw new Exception("Maximum number of plots reached: " + Config.MAX_NUMBER_PLOTS);
         }
         var metadata = Channel.readMetadata(channelName);
 
@@ -360,6 +363,7 @@ public class ConfigPanel extends javax.swing.JPanel {
         if ((index < 0) || (index >= modelSeries.getRowCount())) {
             throw new Exception("Invalid channel index");
         }
+
         modelSeries.setValueAt(value, index, COLUMN_COLORS);
     }
 

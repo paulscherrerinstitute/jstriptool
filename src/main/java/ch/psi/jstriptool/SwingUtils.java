@@ -47,6 +47,7 @@ public class SwingUtils {
                 Thread.sleep(delayMillis);
                 SwingUtilities.invokeLater(runnable);
             } catch (Exception ex) {
+                Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error in invoke delayed: " + ex);
             }
         }).start();
     }
@@ -289,6 +290,7 @@ public class SwingUtils {
             try {
                 SwingUtilities.updateComponentTreeUI(window);
             } catch (Exception ex) {
+                Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error updating window - " + window + ": " + ex);
             }
             window.validate();
         }

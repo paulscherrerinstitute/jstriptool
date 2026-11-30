@@ -19,7 +19,6 @@ import org.apache.commons.lang3.tuple.Pair;
  *
  */
 public class GraphPanel extends javax.swing.JPanel {
-
     final boolean blocking;
     
     public GraphPanel() {
@@ -64,7 +63,9 @@ public class GraphPanel extends javax.swing.JPanel {
 
                 }
             };
-            cache.put(pv, null);
+            synchronized (cache) {
+                cache.put(pv, null);
+            }
             synchronized (channels) {
                 channels.add(pv);
             }
@@ -72,16 +73,14 @@ public class GraphPanel extends javax.swing.JPanel {
     }
     
     void addValue(Channel pv, ChannelValue value){
-        if (isStarted() && (value!=null)) {
-            if (config.getSamplingMode() == Config.SamplingMode.MONITOR) {
-                synchronized (cache){
-                    cache.put(pv, value);
-                    updateValues();
-                }
-            } else {
+        if (isStarted() && (value!=null) &&(pv != null)) {
+            synchronized (cache) {
                 cache.put(pv, value);
             }
-         }        
+            if (config.getSamplingMode() == Config.SamplingMode.MONITOR) {
+                updateValues();
+            }
+         }
     }
 
     public void removeSeries(int index) {
@@ -186,14 +185,15 @@ public class GraphPanel extends javax.swing.JPanel {
             if (!started){
                 start();
             } else {
-                for (int index = 0; index<channels.size(); index++) {
+                Channel[] channels = getChannels();
+                for (int index = 0; index<channels.length; index++) {
                     if (config.curves[index].isEnabled()){
-                        updateAsync(channels.get(index));
+                        updateAsync(channels[index]);
                     }
                 }
             }
         } catch (Exception ex){
-            Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error resetting plot: " + ex);
+            Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error resetting plot: " + ex);
         }
     }
     
@@ -221,18 +221,17 @@ public class GraphPanel extends javax.swing.JPanel {
         }
         if (config.getSamplingMode() == Config.SamplingMode.POLLING) {
             sampleScheduler = Executors.newSingleThreadScheduledExecutor();
-
             sampleScheduler.scheduleAtFixedRate(new Runnable() {
                 @Override
                 public void run() {
                     updateValues();
                 }
-            }, triggerImmediately ? 0 : ((int) (config.sampleInterval * 1000)), ((int) (config.sampleInterval * 1000)), TimeUnit.MILLISECONDS);
+            }, triggerImmediately ? 0 : ((int) (config.getSamplingInterval() * 1000)), ((int) (config.getSamplingInterval() * 1000)), TimeUnit.MILLISECONDS);
         }
 
     }
 
-    void updateValues() {        
+    void updateValues() {
         try {
             if (!getPlot().isStarted()) {
                 return;
@@ -240,6 +239,11 @@ public class GraphPanel extends javax.swing.JPanel {
             long millis = System.currentTimeMillis();
             int series = getSeriesCount();
             ChannelValue[] values = new ChannelValue[series];
+            Channel[] channels = getChannels();
+            if (!App.isSimulated() && channels.length != values.length) {
+                Logger.getLogger(GraphPanel.class.getName()).warning("Channel count does not match series count");
+                return;
+            }
             for (int i = 0; i < series; i++) {
                 ChannelValue value = null;
                 try {                    
@@ -249,20 +253,24 @@ public class GraphPanel extends javax.swing.JPanel {
                             value = new ChannelValue(v, System.currentTimeMillis(), false);
                         } else {
                             if (blocking) {
-                                value = channels.get(i).readValue();
+                                value = channels[i].readValue();
                             } else {
-                                value = cache.get(channels.get(i));
+                                synchronized (cache){
+                                    value = cache.get(channels[i]);
+                                }
                             }
                         }                        
                     }
                 } catch (Exception ex) {
-                    String channelName = (i<channels.size()) ? channels.get(i).name : "UNDEFINED";
-                    Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error adding channel: " + channelName + " value: " + ex);
+                    String channelName = channels[i].name;
+                    Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error adding channel: " + channelName + " value: " + ex);
                 }
                 values[i] = value;
             }
-            if (App.timeMode.isSparse()){                
-                cache.clear();
+            if (App.timeMode.isSparse()){
+                synchronized (cache) {
+                    cache.clear();
+                }
             }
             synchronized (valueList) {
                 valueList.add(Pair.of(millis, values));
@@ -271,6 +279,7 @@ public class GraphPanel extends javax.swing.JPanel {
                 SwingUtilities.invokeLater(() -> plotValues());
             }
         } catch (Exception ex) {
+            Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error updating plot: " + ex);
         }
 
     }
@@ -299,7 +308,7 @@ public class GraphPanel extends javax.swing.JPanel {
                 getPlot().notifyUpdate();
             }
         } catch (Exception ex) {
-
+            Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error plotting values: " + ex);
         }
         counterSample++;
         if ((config.refreshInterval <= 0) || (config.refreshInterval * counterSample >= 0.5)) {
@@ -313,7 +322,7 @@ public class GraphPanel extends javax.swing.JPanel {
             plotPanel.pause();
         }
         if (sampleScheduler != null) {
-            sampleScheduler.shutdown();
+            sampleScheduler.shutdownNow();
             sampleScheduler = null;
         }
         if (redrawTimer != null) {
@@ -321,54 +330,82 @@ public class GraphPanel extends javax.swing.JPanel {
             redrawTimer = null;
         }
         
-        for (Channel channel: channels) {
-            channel.close();
-        }
-        
+
         synchronized (channels) {
+            for (Channel channel: channels) {
+                channel.close();
+            }
             channels.clear();
         }
         synchronized (valueList) {
             valueList.clear();
         }                
         numberOfSeries = 0;
-        cache.clear();
+        synchronized (cache) {
+            cache.clear();
+        }
         config = null;
         clear();
     }
 
     int getSeriesCount() {
         return numberOfSeries;
-        //synchronized (channels) {
-        //    return channels.size();
-        //}
     }
+
+    Channel getChannel(int index){
+        synchronized (channels) {
+            if (index < channels.size()){
+                return channels.get(index);
+            }
+        }
+        return null;
+    }
+
+    Channel[] getChannels(){
+        synchronized (channels) {
+            return channels.toArray(new Channel[0]);
+        }
+    }
+
+
 
     boolean isStarted() {
         return (config != null) && (getSeriesCount() > 0);
     }
 
     void updateAsync(Channel channel) {
-        channel.getAsync().handle((value, ex) -> {
-            if (ex == null) {
-                addValue(channel, value);
-            }
-            return value;
-        });
+        if (channel != null){
+            channel.getAsync().handle((value, ex) -> {
+                if (ex == null) {
+                    addValue(channel, value);
+                }
+                return value;
+            });
+        }
     }
+
 
     public void setEnabled(int index, boolean value) {
         if (isStarted() && index < config.getNumberCurves()) {
             boolean enabled = config.curves[index].isEnabled();
             if (enabled!=value){
+                if (App.isSimulated()) {
+                    config.curves[index].plotStatus = value;
+                    plotPanel.series.get(index).setLineExtension(value);
+                    return;
+                }
+                Channel channel = getChannel(index);
+                if (channel == null) {
+                    throw new IllegalArgumentException("Invalid channel index: " + index);
+                }
                 if (App.timeMode.isLocalTime() && !value) {
-                    addValue(channels.get(index), ChannelValue.empty()); 
+                    addValue(channel, ChannelValue.empty());
                     updateValues();
-                }                
+                }
                 config.curves[index].plotStatus = value;
                 plotPanel.series.get(index).setLineExtension(value);
                 if (App.timeMode.isLocalTime() && value) {
-                    updateAsync(channels.get(index));
+                    updateAsync(channel);
                 }
             }
         }
@@ -417,7 +454,8 @@ public class GraphPanel extends javax.swing.JPanel {
 
     public void setColor(int index, Color value) {
         if (isStarted() && index < config.getNumberCurves()) {
-            config.colors[index] = new Config.DeepColor(value);
+            var deepColor = (value==null) ? new Config.DeepColor() : new Config.DeepColor(value);
+            config.colors[index] = deepColor;
             plotPanel.series.get(index).plotSeries.setColor(value);
             panelSeriesSet.updateSeries(index);
         }
@@ -518,7 +556,13 @@ public class GraphPanel extends javax.swing.JPanel {
                 if (isStarted() && (index < config.getNumberCurves())) {
                     stop();
                 }
+                if (config.getNumberCurves() >= Config.MAX_NUMBER_PLOTS) {
+                    throw new IllegalStateException("Maximum number of plots reached: " + Config.MAX_NUMBER_PLOTS);
+                }
                 Config.Curve c = config.insertCurve(index);
+                if (c == null) {
+                    throw new IllegalArgumentException("Invalid channel index: " + index);
+                }
                 c.name = channelName;
                 c.plotStatus = enabled;
                 c.scale = log ? Config.Scale.logarithmic : Config.Scale.linear;
