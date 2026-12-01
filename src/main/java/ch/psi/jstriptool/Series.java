@@ -160,8 +160,8 @@ public final class Series {
         return desc;
     }
 
-    public void setPrecision(int value) {
-        precision = value;
+    public void setPrecision(int value) {       
+        precision = Math.max(value, 0);
         format = "%1." + precision + "f";
         expFormat = "%." + Math.min(8, precision) + "G";
     }

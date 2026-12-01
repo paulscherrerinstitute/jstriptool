@@ -61,6 +61,7 @@ import org.jfree.data.xy.XYDataset;
 import org.jfree.chart.ui.RectangleInsets;
 import ch.psi.jstriptool.SwingUtils.ExtensionFileFilter;
 import java.awt.Image;
+import java.util.function.BiFunction;
 
 public class PlotPanel extends javax.swing.JPanel {
 
@@ -699,44 +700,66 @@ public class PlotPanel extends javax.swing.JPanel {
             }
             writer.append(LINE_SEPARATOR);
 
-            List<List<ChannelValue>> values = new ArrayList<>();
-            String[] format = new String[numSeries];
-
+            List<List<ChannelValue>> values = new ArrayList<>(numSeries);
             for (int i = 0; i < numSeries; i++) {
                 values.add(getSeriesData(i));
-                format[i] = "";
-
             }
-            int itemCount = values.size() > 0 ? values.get(0).size() : 0;
-
-            //If series was appended , may contain less points;
-            int offsets[] = new int[numSeries];
-            for (int i = 0; i < numSeries; i++) {
-                offsets[i] = Math.max(itemCount - values.get(i).size(), 0);
-            }
-            double[] last = new double[numSeries];
-
-            for (int i = 0; i < itemCount; i++) {
-                double[] record = new double[values.size()];
-                for (int j = 0; j < values.size(); j++) {
-                    List<ChannelValue> data = values.get(j);
-                    int index = i - offsets[j];
-                    record[j] = (data.size() > index) && (index >= 0) ? data.get(index).displayValue() : Double.NaN;
-                }
-                if (!Arrays.equals(last, record)) {
-                    last = record;
-                    String datetime = DATE_TIME_FORMAT.format(values.get(0).get(i).timestamp());
-                    writer.append(datetime);
-                    writer.append(FIELD_SEPARATOR);
-                    for (int j = 0; j < record.length; j++) {
-                        writer.append(series.get(j).plotSeries.toString(record[j], false, false, false)).append(FIELD_SEPARATOR);
-                    }
-                    writer.append(LINE_SEPARATOR);
-                }
-
-            }
+            writeAlignedRecords(writer, values, (j, v) -> series.get(j).plotSeries.toString(v, false, false, false));
         }
     }
+    
+    /**
+     * Writes one row per distinct timestamp found in any series (k-way merge: every list
+     * must be sorted by timestamp, which is guaranteed by TimeSeries).
+     * Series without a sample at that timestamp are written as NaN.
+     * Consecutive identical rows are skipped.
+     */
+    static void writeAlignedRecords(Writer writer, List<List<ChannelValue>> values, BiFunction<Integer, Double, String> formatter) throws IOException {
+        final int n = values.size();
+        final int[] pos = new int[n];
+        double[] record = new double[n];
+        double[] last = new double[n];
+        boolean hasLast = false;
+
+        while (true) {
+            long next = Long.MAX_VALUE;
+            boolean found = false;
+            for (int j = 0; j < n; j++) {
+                List<ChannelValue> data = values.get(j);
+                if (pos[j] < data.size()) {
+                    next = Math.min(next, data.get(pos[j]).timestamp());
+                    found = true;
+                }
+            }
+            if (!found) {
+                break;
+            }
+
+            Arrays.fill(record, Double.NaN);
+            for (int j = 0; j < n; j++) {
+                List<ChannelValue> data = values.get(j);
+                while ((pos[j] < data.size()) && (data.get(pos[j]).timestamp() <= next)) {
+                    record[j] = data.get(pos[j]).displayValue();
+                    pos[j]++;
+                }
+            }
+
+            if (hasLast && Arrays.equals(last, record)) {
+                continue;
+            }
+            writer.append(DATE_TIME_FORMAT.format(next)).append(FIELD_SEPARATOR);
+            for (int j = 0; j < n; j++) {
+                writer.append(formatter.apply(j, record[j])).append(FIELD_SEPARATOR);
+            }
+            writer.append(LINE_SEPARATOR);
+
+            double[] tmp = last;   // reuse the two buffers, no per-row allocation
+            last = record;
+            record = tmp;
+            hasLast = true;
+        }
+    }
+    
 
     int axisSize = -1;
 
@@ -1013,7 +1036,7 @@ public class PlotPanel extends javax.swing.JPanel {
     }
 
     protected void removeSeries(int index) {
-        if ((index > 0) && (index < series.size())) {
+        if ((index >= 0) && (index < series.size())) {
             SeriesInfo removed = series.get(index);
             removed.data.removeAllSeries();
             series.remove(index);

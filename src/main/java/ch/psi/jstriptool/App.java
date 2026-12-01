@@ -15,6 +15,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
 import java.util.jar.Attributes;
 import java.util.jar.JarInputStream;
 import java.util.jar.Manifest;
@@ -22,6 +23,7 @@ import java.util.logging.ConsoleHandler;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -115,7 +117,7 @@ public class App {
             if (arg.startsWith("-")) {
                 arg = arg.substring(1);
             }
-            String[] tokens = arg.split("=");
+            String[] tokens = arg.split("=", 2);
             if ((tokens.length == 2) && (tokens[0].equals(name))) {
                 String ret = tokens[1].trim();
                 if (ret.length() >= 1) {
@@ -135,7 +137,7 @@ public class App {
                 if (arg.equals(name)) {
                     return true;
                 }
-                String[] tokens = arg.split("=");
+                String[] tokens = arg.split("=", 2);
                 if ((tokens.length == 2) && (tokens[0].equals(name))) {
                     return true;
                 }
@@ -187,8 +189,7 @@ public class App {
     }
 
     public static String getApplicationVersion() {
-        try {
-            JarInputStream jarStream = new JarInputStream(new FileInputStream(getJarFile()));
+        try (JarInputStream jarStream = new JarInputStream(new FileInputStream(getJarFile()))){            
             Manifest manifest = jarStream.getManifest();
             Attributes attr = manifest.getMainAttributes();
             String version = attr.getValue("Implementation-Version");
@@ -200,7 +201,10 @@ public class App {
     }
 
     static String expandUserHome(String folder) {
-        return folder.replaceFirst("^~", System.getProperty("user.home"));
+        if (folder == null) {
+            return null;
+        }
+        return folder.replaceFirst("^~(?=/|$)", Matcher.quoteReplacement(System.getProperty("user.home")));
     }
 
     public static boolean isBlocking() {
@@ -284,7 +288,7 @@ public class App {
         System.out.println("Usage: jstriptool [-arg[=value]] filename");
         System.out.println("Arguments: ");
         System.out.println("\t-l\t\tProvide channel list instead of fileneme: \"[CHANNEL 1] [CHANNEL 2] ...\"");
-        System.out.println("\t-?\t\tPrint this help message");
+        System.out.println("\t-h\t\tPrint this help message");
         System.out.println("\t-config\t\tShow config dialog even if filename is provided");
         System.out.println("\t-home=<dir>\tSet home folder");
         System.out.println("\t-default=<dir>\tSet default configuration file");
@@ -327,9 +331,9 @@ public class App {
         System.out.println("\t-hide_invalid\t\tDo not display invalid values");
     }
 
-    public static void main(String args[]) throws Exception {
+    public static void main(String args[]) throws Exception {        
         arguments = args;
-        final Object startLock = new Object();
+        final CountDownLatch startLock = new CountDownLatch(1);
         printStartupMessage();
         if (hasArgument("h")) {
             printHelpMessage();
@@ -586,17 +590,13 @@ public class App {
                 } catch (Throwable t) {
                     Logger.getLogger(App.class.getName()).log(Level.SEVERE, "Startup failed", t);
                 } finally {
-                    synchronized (startLock) {
-                        startLock.notifyAll();
-                    }
+                    startLock.countDown();
                 }
             }
         });
 
-        synchronized (startLock) {
-            startLock.wait();
-        }
-
+        startLock.await();
+        
         if (hasArgument("cli")) {
             //Run console        
             String cursor = "> ";
@@ -689,10 +689,11 @@ public class App {
                 handler.setLevel(level);
             }
         }
-        if (!System.getProperties().contains("CA_LIBRARY_LOG_LEVEL")) {
+        Logger.getLogger("").setLevel(level);
+        if (!System.getProperties().containsKey("CA_LIBRARY_LOG_LEVEL")) {
             System.getProperties().put("CA_LIBRARY_LOG_LEVEL", level.toString());
         }
-        if (!System.getProperties().contains("CA_REPEATER_LOG_LEVEL")) {
+        if (!System.getProperties().containsKey("CA_REPEATER_LOG_LEVEL")) {
             System.getProperties().put("CA_REPEATER_LOG_LEVEL", level.toString());
         }        
     }

@@ -13,7 +13,7 @@ import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
-import java.awt.image.BufferedImage;
+import java.awt.datatransfer.UnsupportedFlavorException;
 import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -311,9 +311,9 @@ public class SwingUtils {
             } else {
                 this.description = description;
             }
-            this.extensions = (String[]) extensions.clone();
-            for (int i = 0, n = extensions.length; i < n; i++) {
-                extensions[i] = extensions[i].toLowerCase();
+            this.extensions = new String[extensions.length];
+            for (int i = 0; i < extensions.length; i++) {
+                this.extensions[i] = extensions[i].toLowerCase();
             }
         }
 
@@ -373,7 +373,7 @@ static class ImageTextTransferHandler extends TransferHandler implements Transfe
     }
 
     @Override
-    public Object getTransferData(DataFlavor flavor) {
+    public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException{
         if (isDataFlavorSupported(flavor)) {
             if (flavor.equals(DataFlavor.imageFlavor)) {
                 return image;
@@ -381,7 +381,7 @@ static class ImageTextTransferHandler extends TransferHandler implements Transfe
                 return text;
             }
         }
-        return null;
+        throw new UnsupportedFlavorException(flavor);
     }
 
     @Override

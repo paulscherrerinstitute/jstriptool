@@ -6,7 +6,8 @@ __jstriptool__ is a reimplementation of StripTool in Java.
 
 # Requirements
 
- * Java 11 or superior. 
+ * Version 1.X: Java 11 or superior. 
+ * Version 2.X: Java 21 or superior. 
 
 
 
@@ -85,7 +86,7 @@ If the '-l' options is set then the last argument is a list of channels to be di
 | `-home=<folder_name> `                 | Sets home folder.|
 | `-config`                              | When filename is provided, shows the configuration dialog too.|
 | `-laf=<name>`                          | Sets the look and feel: nimbus, metal, dark, system, or LAF class name.|
-| `-aa=false`                            | Disable anti-aliasing (lower the quality but increase performance).|
+| `-anti_aliasing`                       | Enable anti-aliasing: smooths the plot but with a higher CPU usage.|
 | `-xrm=<resource_name>:<value>`         | Set graphical resources. Valid names: StripTool.StripGraph.width and StripTool.StripGraph.height.|
 | `-clog=<level>`                        | Console log level: OFF, SEVERE, WARNING, INFO, FINE, FINER, FINEST, ALL.|
 | `-cli`                                 | Enables command line interface.|

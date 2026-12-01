@@ -20,6 +20,16 @@ import org.apache.commons.lang3.tuple.Pair;
  */
 public class GraphPanel extends javax.swing.JPanel {
     final boolean blocking;
+    final ArrayList<Pair<Long, ChannelValue[]>> valueList = new ArrayList<>();
+    final Map<Channel, ChannelValue> valueListSparse = new HashMap<>();
+    final Object cacheLock = new Object();
+    private Map<Channel, ChannelValue> cache = new HashMap<>();    
+    Timer redrawTimer;
+    ScheduledExecutorService sampleScheduler;
+    final List<Channel> channels = new ArrayList<>();    
+    volatile Config config;
+    int numberOfSeries;
+    
     
     public GraphPanel() {
         javax.swing.JPopupMenu.setDefaultLightWeightPopupEnabled(false);        
@@ -35,6 +45,27 @@ public class GraphPanel extends javax.swing.JPanel {
         plotPanel.addPopupMenuItem(menuShowConfig);    
         blocking = App.isBlocking();
     }
+    
+    
+    void putCache(Channel channel, ChannelValue value) {
+        synchronized (cacheLock) {
+            cache.put(channel, value);
+        }
+    }    
+
+    Map<Channel, ChannelValue> getCache() {
+        synchronized (cacheLock) {            
+            return new HashMap<>(cache);
+        }
+    }    
+
+    Map<Channel, ChannelValue> clearCache() {
+        synchronized (cacheLock) {
+            var batch = cache;
+            cache = new HashMap<>();
+            return batch;
+        }
+    }    
     
     PlotPanel getPlot() {
         return plotPanel;
@@ -65,9 +96,7 @@ public class GraphPanel extends javax.swing.JPanel {
                     series.setConnected(false);
                 }
             };
-            synchronized (cache) {
-                cache.put(pv, null);
-            }
+            putCache(pv, null);
             synchronized (channels) {
                 channels.add(pv);
             }
@@ -75,10 +104,9 @@ public class GraphPanel extends javax.swing.JPanel {
     }
     
     void addValue(Channel pv, ChannelValue value){
-        if (isRunning() && (value!=null) &&(pv != null)) {
-            synchronized (cache) {
-                cache.put(pv, value);
-            }
+        var config = this.config;
+        if ((config!=null) && (value!=null) &&(pv != null)) {
+            putCache(pv, value);
             if (config.getSamplingMode() == Config.SamplingMode.MONITOR) {
                 updateValues();
             }
@@ -135,16 +163,7 @@ public class GraphPanel extends javax.swing.JPanel {
         repaint();
 
     }
-
-    Timer redrawTimer;
-    ScheduledExecutorService sampleScheduler;
-    final List<Channel> channels = new ArrayList<>();
-    final Map<Channel, ChannelValue> cache = new HashMap<>();
-    final ArrayList<Pair<Long, ChannelValue[]>> valueList = new ArrayList<>();
-    final Map<Channel, ChannelValue> valueListSparse = new HashMap<>();
-    volatile Config config;
-    int numberOfSeries;
-
+    
     void start() {
         stop();
         config = App.getConfig();
@@ -246,6 +265,7 @@ public class GraphPanel extends javax.swing.JPanel {
                 Logger.getLogger(GraphPanel.class.getName()).warning("Channel count does not match series count");
                 return;
             }
+            var cache = App.timeMode.isSparse() ? clearCache() : getCache();
             for (int i = 0; i < series; i++) {
                 ChannelValue value = null;
                 try {                    
@@ -257,9 +277,7 @@ public class GraphPanel extends javax.swing.JPanel {
                             if (blocking) {
                                 value = channels[i].readValue();
                             } else {
-                                synchronized (cache){
-                                    value = cache.get(channels[i]);
-                                }
+                                value = cache.get(channels[i]);
                             }
                         }                        
                     }
@@ -268,11 +286,6 @@ public class GraphPanel extends javax.swing.JPanel {
                     Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error adding channel: " + channelName + " value: " + ex);
                 }
                 values[i] = value;
-            }
-            if (App.timeMode.isSparse()){
-                synchronized (cache) {
-                    cache.clear();
-                }
             }
             synchronized (valueList) {
                 valueList.add(Pair.of(millis, values));
@@ -313,9 +326,11 @@ public class GraphPanel extends javax.swing.JPanel {
             Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error plotting values: " + ex);
         }
         counterSample++;
-        if ((config.refreshInterval <= 0) || (config.refreshInterval * counterSample >= 0.5)) {
-            panelSeriesSet.update();
-            counterSample = 0;
+        if (config != null) {
+            if ((config.refreshInterval <= 0) || (config.refreshInterval * counterSample >= 0.5)) {
+                panelSeriesSet.update();
+                counterSample = 0;
+            }
         }
     }
 
@@ -343,9 +358,7 @@ public class GraphPanel extends javax.swing.JPanel {
             valueList.clear();
         }                
         numberOfSeries = 0;
-        synchronized (cache) {
-            cache.clear();
-        }
+        clearCache();
         config = null;
         clear();
     }
@@ -378,7 +391,7 @@ public class GraphPanel extends javax.swing.JPanel {
     
     boolean isStarted() {
         return (config != null) ;
-    }    
+    }
 
 
     void updateAsync(Channel channel) {

@@ -91,7 +91,7 @@ public class Channel implements AutoCloseable {
         AutoCloseable ch = null;
         try {
             if ((name == null) || name.isEmpty()) {
-                throw new Exception("Empty");
+                throw new Exception("Empty channel name");
             }
 
             if (protocol == Protocol.PVA) {
@@ -203,20 +203,24 @@ public class Channel implements AutoCloseable {
     }
 
     static Protocol getChannelProtocol(String channel) {
-        if (channel.contains("://")) {
-            String protocol = channel.substring(0, channel.indexOf("://"));
-            try {
-                return Protocol.valueOf(protocol.toUpperCase());
-            } catch (Exception ex) {
-                System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, "Invalid protocol in channel: " + channel);
+        if (channel!=null) {
+            if (channel.contains("://")) {
+                String protocol = channel.substring(0, channel.indexOf("://"));
+                try {
+                    return Protocol.valueOf(protocol.toUpperCase());
+                } catch (Exception ex) {
+                    System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, "Invalid protocol in channel: " + channel);
+                }
             }
         }
         return App.defaultProtocol;
     }
 
     static String getChannelName(String channel) {
-        if (channel.contains("://")) {
-            return channel.substring(channel.indexOf("://") + 3, channel.length());
+        if (channel!=null){
+            if (channel.contains("://")) {
+                return channel.substring(channel.indexOf("://") + 3, channel.length());
+            }
         }
         return channel;
     }
