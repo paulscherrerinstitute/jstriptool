@@ -2,13 +2,16 @@ package ch.psi.jstriptool;
 
 import java.awt.Color;
 import java.awt.event.ActionEvent;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
@@ -19,9 +22,16 @@ import org.apache.commons.lang3.tuple.Pair;
  *
  */
 public class GraphPanel extends javax.swing.JPanel {
+    
+    static final int MAX_PENDING_SAMPLES = 100_000;
+    static final long PANEL_UPDATE_PERIOD_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
+    
     final boolean blocking;
-    final ArrayList<Pair<Long, ChannelValue[]>> valueList = new ArrayList<>();
-    final Map<Channel, ChannelValue> valueListSparse = new HashMap<>();
+    final Object valueLock = new Object();
+    final ArrayDeque<Pair<Long, ChannelValue[]>> valueQueue = new ArrayDeque<>();   // replaces valueList
+    final AtomicBoolean plotScheduled = new AtomicBoolean();
+    final AtomicBoolean sampleScheduled = new AtomicBoolean();
+    private long lastPanelUpdateNanos;
     final Object cacheLock = new Object();
     private Map<Channel, ChannelValue> cache = new HashMap<>();    
     Timer redrawTimer;
@@ -108,10 +118,35 @@ public class GraphPanel extends javax.swing.JPanel {
         if ((config!=null) && (value!=null) &&(pv != null)) {
             putCache(pv, value);
             if (config.getSamplingMode() == Config.SamplingMode.MONITOR) {
-                updateValues();
+                scheduleSample();
             }
          }
     }
+    
+    /** MONITOR mode: many events arriving together produce a single sample. */
+    private void scheduleSample() {
+        var scheduler = sampleScheduler;
+        if ((scheduler != null) && sampleScheduled.compareAndSet(false, true)) {
+            try {
+                scheduler.execute(() -> {
+                    sampleScheduled.set(false);   // reset first: events arriving meanwhile schedule a new sample
+                    updateValues();
+                });
+            } catch (RejectedExecutionException ex) {   // stop() raced with a late callback
+                sampleScheduled.set(false);
+            }
+        }
+    }    
+    
+    /** At most one plotValues() pending on the EDT, however many samples arrive. */
+    private void schedulePlot() {
+        if (plotScheduled.compareAndSet(false, true)) {
+            SwingUtilities.invokeLater(() -> {
+                plotScheduled.set(false);
+                plotValues();
+            });
+        }
+    }    
 
     public void removeSeries(int index) {
         if (plotPanel.getActiveSeriesIndex() == index) {
@@ -240,21 +275,22 @@ public class GraphPanel extends javax.swing.JPanel {
             sampleScheduler.shutdown();
             sampleScheduler = null;
         }
-        if (config.getSamplingMode() == Config.SamplingMode.POLLING) {
-            sampleScheduler = Executors.newSingleThreadScheduledExecutor();
-            sampleScheduler.scheduleAtFixedRate(new Runnable() {
-                @Override
-                public void run() {
-                    updateValues();
-                }
-            }, triggerImmediately ? 0 : ((int) (config.getSamplingInterval() * 1000)), ((int) (config.getSamplingInterval() * 1000)), TimeUnit.MILLISECONDS);
+        var cfg = config;
+        if (cfg == null) {
+            return;
         }
-
+        sampleScheduler = Executors.newSingleThreadScheduledExecutor();
+        if (cfg.getSamplingMode() == Config.SamplingMode.POLLING) {
+            long period = (long) (cfg.getSamplingInterval() * 1000);
+            sampleScheduler.scheduleAtFixedRate(this::updateValues, triggerImmediately ? 0 : period, period, TimeUnit.MILLISECONDS);
+        }
+        // MONITOR: the executor is used on demand by scheduleSample()
     }
 
     void updateValues() {
+        var config = this.config;
         try {
-            if (!getPlot().isStarted()) {
+            if ((config == null) || !getPlot().isStarted()) {
                 return;
             }
             long millis = System.currentTimeMillis();
@@ -287,28 +323,30 @@ public class GraphPanel extends javax.swing.JPanel {
                 }
                 values[i] = value;
             }
-            synchronized (valueList) {
-                valueList.add(Pair.of(millis, values));
+            synchronized (valueLock) {
+                valueQueue.addLast(Pair.of(millis, values));
+                while (valueQueue.size() > MAX_PENDING_SAMPLES) {
+                    valueQueue.removeFirst();          // drop oldest if the EDT cannot keep up
+                }
             }
             if (config.refreshInterval <= 0) {
-                SwingUtilities.invokeLater(() -> plotValues());
+                schedulePlot();
             }
         } catch (Exception ex) {
             Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error updating plot: " + ex);
         }
-
     }
 
     int counterSample;
 
     void plotValues() {
         try {
-            ArrayList<Pair<Long, ChannelValue[]>> values;
-            synchronized (valueList) {
-                values = (ArrayList<Pair<Long, ChannelValue[]>>) valueList.clone();
-                valueList.clear();
+            List<Pair<Long, ChannelValue[]>> values;
+            synchronized (valueLock) {
+                values = new ArrayList<>(valueQueue);
+                valueQueue.clear();
             }
-            if (getPlot().isStarted() & values.size() > 0) {
+            if (getPlot().isStarted() && !values.isEmpty()) {
                 for (var val : values) {
                     var localTimestamp = val.getLeft();
                     var channelValues = val.getRight();
@@ -325,12 +363,10 @@ public class GraphPanel extends javax.swing.JPanel {
         } catch (Exception ex) {
             Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error plotting values: " + ex);
         }
-        counterSample++;
-        if (config != null) {
-            if ((config.refreshInterval <= 0) || (config.refreshInterval * counterSample >= 0.5)) {
-                panelSeriesSet.update();
-                counterSample = 0;
-            }
+        long now = System.nanoTime();
+        if ((now - lastPanelUpdateNanos) >= PANEL_UPDATE_PERIOD_NANOS) {
+            lastPanelUpdateNanos = now;
+            panelSeriesSet.update();
         }
     }
 
@@ -345,8 +381,7 @@ public class GraphPanel extends javax.swing.JPanel {
         if (redrawTimer != null) {
             redrawTimer.stop();
             redrawTimer = null;
-        }
-        
+        }      
 
         synchronized (channels) {
             for (Channel channel: channels) {
@@ -354,9 +389,11 @@ public class GraphPanel extends javax.swing.JPanel {
             }
             channels.clear();
         }
-        synchronized (valueList) {
-            valueList.clear();
-        }                
+        
+        synchronized (valueLock) {
+            valueQueue.clear();
+        }  
+        
         numberOfSeries = 0;
         clearCache();
         config = null;
