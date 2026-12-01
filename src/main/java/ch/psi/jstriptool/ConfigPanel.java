@@ -35,6 +35,7 @@ public class ConfigPanel extends javax.swing.JPanel {
     Config config;
     volatile boolean updatingSpinners;
     volatile boolean updatingChannel;
+    volatile boolean updatingRange;
 
     final int COLUMN_NAME = 0;
     final int COLUMN_ENABLED = 1;
@@ -77,7 +78,7 @@ public class ConfigPanel extends javax.swing.JPanel {
     TableModelListener modelSeriesListener = new TableModelListener() {
         @Override
         public void tableChanged(TableModelEvent e) {
-            if (isPlotRunning()) {
+            if (isPlotRunning() && !updatingRange) {
                 try {
                     if ((e.getType() == TableModelEvent.UPDATE) && (e.getFirstRow() == e.getLastRow())) {
                         int col = e.getColumn();
@@ -97,12 +98,21 @@ public class ConfigPanel extends javax.swing.JPanel {
                                     break;
                                 case COLUMN_MIN:
                                     Object max  = modelSeries.getValueAt(index, COLUMN_MAX);
-                                    App.getGraphPanel().setRange(index, (value == null) ? Double.NaN : (Double) value, (max == null) ? Double.NaN : (Double) max);
+                                    try{
+                                        App.getGraphPanel().setRange(index, (value == null) ? Double.NaN : (Double) value, (max == null) ? Double.NaN : (Double) max);
+                                    } catch (Exception ex){                                        
+                                        modelSeries.setValueAt(App.getGraphPanel().config.curves[index].min, index, COLUMN_MIN);
+                                        throw ex;
+                                    }
                                     break;
                                 case COLUMN_MAX:
                                     Object min  = modelSeries.getValueAt(index, COLUMN_MIN);
-                                    App.getGraphPanel().setRange(index, (min == null) ? Double.NaN : (Double) min, (value == null) ? Double.NaN : (Double) value);
-                                    break;
+                                    try{
+                                        App.getGraphPanel().setRange(index, (min == null) ? Double.NaN : (Double) min, (value == null) ? Double.NaN : (Double) value);
+                                    } catch (Exception ex){                                        
+                                        modelSeries.setValueAt(App.getGraphPanel().config.curves[index].max, index, COLUMN_MAX);
+                                        throw ex;
+                                    }                                    break;
                                 case COLUMN_UNITS:
                                     App.getGraphPanel().setUnits(index, (value == null) ? "" : (String) value);
                                     break;
@@ -296,6 +306,29 @@ public class ConfigPanel extends javax.swing.JPanel {
         updateButtons();
     }
 
+    void addChannel(String channelName, ChannelMetadata metadata) throws Exception {
+        if (channelName.isBlank()) {
+            throw new Exception("Invalid channel name");
+        }
+        if (modelSeries.getRowCount() >= Config.MAX_NUMBER_PLOTS) {
+            throw new Exception("Maximum number of plots reached: " + Config.MAX_NUMBER_PLOTS);
+        }
+        
+        Object[] data = new Object[]{channelName, Boolean.TRUE, Boolean.FALSE,
+            metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description(),
+            Config.getStringFromColor(config.colors[modelSeries.getRowCount()].toColor())};
+        int index = modelSeries.getRowCount();
+        modelSeries.addRow(data);
+        modelSeries.fireTableDataChanged();
+        updateColors();
+        if (!App.getGraphPanel().isRunning()) {
+            App.getGraphPanel().start();
+        }
+        App.getGraphPanel().addChannel(index, channelName, true, false,
+                metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description());
+        
+    }
+    
     public void addChannel(String channelName) throws Exception {
         if (channelName.isBlank()) {
             throw new Exception("Invalid channel name");
@@ -312,20 +345,7 @@ public class ConfigPanel extends javax.swing.JPanel {
             @Override
             protected void done() {
                 try {              
-                    var metadata = get();
-                    Object[] data = new Object[]{channelName, Boolean.TRUE, Boolean.FALSE,
-                        metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description(),
-                        Config.getStringFromColor(config.colors[modelSeries.getRowCount()].toColor())};
-                    int index = modelSeries.getRowCount();
-                    modelSeries.addRow(data);
-                    modelSeries.fireTableDataChanged();
-                    updateColors();
-                    if (!App.getGraphPanel().isRunning()) {
-                        App.getGraphPanel().start();
-                    }
-                    App.getGraphPanel().addChannel(index, channelName, true, false,
-                            metadata.precision(), metadata.low(), metadata.high(), metadata.units(), metadata.description());
-                    
+                    addChannel(channelName, get());                    
                 } catch (Exception ex) {
                     SwingUtils.showException(ConfigPanel.this, ex);
                 } finally {
@@ -357,14 +377,19 @@ public class ConfigPanel extends javax.swing.JPanel {
         }
         return null;
     }
-    
 
     public void setChannelRange(int index, double min, double max) throws Exception {
         if ((index < 0) || (index >= modelSeries.getRowCount())) {
             throw new Exception("Invalid channel index");
         }
-        modelSeries.setValueAt(min, index, COLUMN_MIN);
-        modelSeries.setValueAt(max, index, COLUMN_MAX);
+        updatingRange = true;
+        try {
+            modelSeries.setValueAt(min, index, COLUMN_MIN);
+            modelSeries.setValueAt(max, index, COLUMN_MAX);
+        } finally {
+            updatingRange = false;
+        }
+        if (isPlotRunning()) App.getGraphPanel().setRange(index, min, max);   // one atomic update
     }
 
     public void setChannelMin(int index, double value) throws Exception {
@@ -1131,11 +1156,11 @@ public class ConfigPanel extends javax.swing.JPanel {
     private void panelColorBackgroundMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_panelColorBackgroundMouseClicked
         Color c = JColorChooser.showDialog(this, "Choose a Color", getConfig().background.toColor());
         if (c != null) {
-            config.background = new Config.DeepColor(c);            
+            panelColorBackground.setBackground(c);
             if (isPlotStarted()){
                 App.getGraphPanel().setBackgroundColor(c);
             } else {
-                panelColorBackground.setBackground(c);
+                config.background = new Config.DeepColor(c);
             }
         }
     }//GEN-LAST:event_panelColorBackgroundMouseClicked

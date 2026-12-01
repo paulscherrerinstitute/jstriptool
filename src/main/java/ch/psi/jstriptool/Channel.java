@@ -1,22 +1,20 @@
 package ch.psi.jstriptool;
 
 import ch.psi.jstriptool.App.Protocol;
-import java.util.BitSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 import org.epics.ca.Context;
-import org.epics.ca.Monitor;
 import org.epics.ca.data.Graphic;
 import org.epics.ca.data.Timestamped;
 import org.epics.pva.client.ClientChannelListener;
 import org.epics.pva.client.ClientChannelState;
 import org.epics.pva.client.PVAChannel;
 import org.epics.pva.client.PVAClient;
-import org.epics.pva.data.PVAStructure;
 
 /**
  *
@@ -76,14 +74,16 @@ public class Channel implements AutoCloseable {
             return ChannelMetadata.empty();
         }
     }
-
+    
     final String name;
     final AutoCloseable channel;
     final Protocol protocol;
     CompletableFuture connectionFuture;
-    volatile boolean connected;
-    Object connectionListener;
-    Consumer<ChannelValue> consumer;
+    private final AtomicBoolean connected = new AtomicBoolean();
+    private volatile boolean ready;                 // set after 'channel' is assigned
+    private volatile boolean closed;
+    private volatile Consumer<ChannelValue> consumer;
+    private AutoCloseable monitorHandle;     
 
     public Channel(String channelName) {
         name = getChannelName(channelName);
@@ -97,23 +97,13 @@ public class Channel implements AutoCloseable {
             if (protocol == Protocol.PVA) {
                 var listener = new ClientChannelListener(){
                     @Override
-                    public void channelStateChanged(PVAChannel channel, ClientChannelState state) {
-                        switch (state){
-                            case CONNECTED:
-                                if (connected == false){
-                                    connected(null);
-                                    if (consumer!=null){
-                                        setMonitor(consumer);
-                                    }
-                                }
-                                break;
-                            case INIT:
-                            case CLOSING:
-                            case CLOSED:
-                                disconnected();  
-                                break;
-                        }                            
-                    }                    
+                    public void channelStateChanged(PVAChannel c, ClientChannelState state) {
+                        if (state == ClientChannelState.CONNECTED) {
+                            connected(null);
+                        } else {
+                            disconnected();      // INIT, SEARCHING, FOUND, CLOSING, CLOSED
+                        }
+                    }                      
                 };
                 PVAChannel channel = getPva().getChannel(name,listener);                
                 ch = channel;
@@ -125,6 +115,7 @@ public class Channel implements AutoCloseable {
             Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error creating channel " + name + ": " + ex);
         } 
         this.channel = ch;
+        ready = true;  
 
         if (channel !=null) {
             if (channel instanceof PVAChannel c) {
@@ -138,7 +129,7 @@ public class Channel implements AutoCloseable {
                     connected(ex);                        
                     return ret;
                 });                              
-                connectionListener = c.addConnectionListener((channel, state) -> {
+                c.addConnectionListener((channel, state) -> {
                     if (state){
                         connected(null);                            
                     } else {
@@ -150,24 +141,22 @@ public class Channel implements AutoCloseable {
     }
 
     private void connected(Throwable ex) {
-        if (connected == false){
-            if (ex == null) {
-                Logger.getLogger(GraphFrame.class.getName()).fine(() -> "Connected to channel: " + name);
-                connected = true;
-                onConnected();
-            } else {
-                Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error connecting to channel " + name + ": " + ex);
-            }
+        if (!ready || closed) return;
+        if (ex != null) {
+            Logger.getLogger(GraphFrame.class.getName()).warning(() -> "Error connecting to channel " + name + ": " + ex);
+            return;
+        }
+        if (connected.compareAndSet(false, true)) {
+            onConnected();
+            subscribe();
         }
     }
-    
+
     private void disconnected() {
-        if (connected == true){
-            Logger.getLogger(GraphFrame.class.getName()).fine(() -> "Disconnected from channel: " + name);
-            connected = false;
+        if (!closed && connected.compareAndSet(true, false)) {
             onDisconnected();
         }
-    }    
+    }   
 
     public void waitConnected() throws TimeoutException, InterruptedException, ExecutionException {
         if (connectionFuture != null) {
@@ -176,25 +165,34 @@ public class Channel implements AutoCloseable {
     }
 
     public boolean isConnected() {
-        return connected;
+        return connected.get();
     }
 
     public void setMonitor(Consumer<ChannelValue> consumer) {
         this.consumer = consumer;
+        if (connected.get()) {
+            subscribe();
+        }
+    }
+    
+    /** Idempotent: closes the previous subscription before creating the new one. */
+    private synchronized void subscribe() {
+        var cons = consumer;
+        if ((cons == null) || closed) return;
         try {
+            if (monitorHandle != null) {
+                monitorHandle.close();
+                monitorHandle = null;
+            }
             if (channel instanceof PVAChannel ch) {
-                ch.subscribe("field(value,alarm,timeStamp)", (PVAChannel channel1, BitSet changed, BitSet overrun, PVAStructure structure) -> {
-                    ChannelValue value = ChannelValue.fromPva(structure);
-                    if (value != null) {
-                        consumer.accept(value);
-                    }
+                monitorHandle = ch.subscribe("field(value,alarm,timeStamp)", (c, changed, overrun, structure) -> {
+                    ChannelValue v = ChannelValue.fromPva(structure);
+                    if (v != null) cons.accept(v);
                 });
             } else if (channel instanceof org.epics.ca.Channel ch) {
-                Monitor<Timestamped<Double>> monitor = ch.addMonitor(Timestamped.class, timestampedValue -> {
-                    ChannelValue value = ChannelValue.fromCa((Timestamped) timestampedValue);
-                    if (value != null) {
-                        consumer.accept(value);
-                    }
+                monitorHandle = ch.addMonitor(Timestamped.class, tv -> {
+                    ChannelValue v = ChannelValue.fromCa((Timestamped) tv);
+                    if (v != null) cons.accept(v);
                 });
             }
         } catch (Exception ex) {
@@ -268,10 +266,9 @@ public class Channel implements AutoCloseable {
             if (channel instanceof org.epics.ca.Channel ch) {
                 CompletableFuture<Graphic> future = ch.getAsync(Graphic.class);
                 Graphic g = future.get(App.timeout, TimeUnit.MILLISECONDS);
-                org.epics.ca.Channel<String> channelDesc = getCa().createChannel(ch.getName() + ".DESC", String.class);
-                channelDesc.connectAsync().get(App.timeout, TimeUnit.MILLISECONDS);
                 String desc = "";
-                try{
+                try (org.epics.ca.Channel<String> channelDesc = getCa().createChannel(ch.getName() + ".DESC", String.class)){
+                    channelDesc.connectAsync().get(App.timeout, TimeUnit.MILLISECONDS);
                     desc = channelDesc.getAsync().get(App.timeout, TimeUnit.MILLISECONDS);
                 }catch(Exception ex){
                     Logger.getLogger(Channel.class.getName()).warning(() -> "Error reading channel " + name + " description: " + ex);
@@ -297,13 +294,22 @@ public class Channel implements AutoCloseable {
     }
 
     
+    @Override
     public void close() {
-        if (channel != null) {
+        if (!closed) {
             try {
-                Logger.getLogger(Channel.class.getName()).fine(() -> "Disconnected channel: " + name);
-                connectionListener = null;
-                consumer = null;
-                channel.close();
+            Logger.getLogger(Channel.class.getName()).fine(() -> "Closed channel: " + name);
+            closed = true;
+            consumer = null;
+            synchronized (this) {
+                try { 
+                    if (monitorHandle != null) {
+                        monitorHandle.close();
+                    }
+                } catch (Exception ignored) { }
+                monitorHandle = null;
+            }
+            channel.close();
             } catch (Exception ex) {
                 System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
             }

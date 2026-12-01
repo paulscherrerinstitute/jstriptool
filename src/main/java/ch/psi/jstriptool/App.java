@@ -65,7 +65,7 @@ public class App {
         }
     }    
     
-    
+    public static final String ROOT_LOGGER = "ch.psi";
     
 
     private static String[] arguments;
@@ -627,6 +627,17 @@ public class App {
         }
         Logger.getLogger(App.class.getName()).info("Application initialized");
     }
+    
+    static <T> T onEdt(java.util.concurrent.Callable<T> task) throws Exception {
+        if (SwingUtilities.isEventDispatchThread()) return task.call();
+        var result = new java.util.concurrent.atomic.AtomicReference<T>();
+        var error = new java.util.concurrent.atomic.AtomicReference<Exception>();
+        SwingUtilities.invokeAndWait(() -> {
+            try { result.set(task.call()); } catch (Exception e) { error.set(e); }
+        });
+        if (error.get() != null) throw error.get();
+        return result.get();
+    }    
 
     static Object executeStatement(String statement) throws Exception {
         statement = statement.trim();
@@ -636,26 +647,26 @@ public class App {
             ConfigPanel configPanel = getConfigPanel();
             switch (op) {
                 case "add":
-                    configPanel.addChannel(tokens[1]);
-                    return "Ok";
+                    ChannelMetadata md = Channel.readMetadata(tokens[1]);    
+                    return onEdt(() -> { configPanel.addChannel(tokens[1], md); return "Ok"; });                    
                 case "del":
-                    configPanel.removeChannel(configPanel.getIndex(tokens[1]));
-                    return "Ok";
+                    return onEdt(() -> { configPanel.removeChannel(configPanel.getIndex(tokens[1])); return "Ok"; });
                 case "range":
-                    configPanel.setChannelRange(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]),Double.valueOf(tokens[3]));
-                    return "Ok";
+                    return onEdt(() -> { configPanel.setChannelRange(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]),Double.valueOf(tokens[3])); return "Ok"; });
                 case "min":
-                    configPanel.setChannelMin(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]));
-                    return "Ok";
+                    return onEdt(() -> { configPanel.setChannelMin(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2])); return "Ok"; });
                 case "max":
-                    configPanel.setChannelMax(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2]));
-                    return "Ok";
+                    return onEdt(() -> { configPanel.setChannelMax(configPanel.getIndex(tokens[1]), Double.valueOf(tokens[2])); return "Ok"; });
                 case "log":
-                    configPanel.setChannelLog(configPanel.getIndex(tokens[1]), Boolean.valueOf(tokens[2]));
-                    return "Ok";
+                    return onEdt(() -> { configPanel.setChannelLog(configPanel.getIndex(tokens[1]), Boolean.valueOf(tokens[2])); return "Ok"; });
                 case "color":
-                    configPanel.setChannelColor(configPanel.getIndex(tokens[1]), tokens[2]);
-                    return "Ok";
+                    return onEdt(() -> { configPanel.setChannelColor(configPanel.getIndex(tokens[1]), tokens[2]); return "Ok"; });
+                case "span":
+                    return onEdt(() -> { configPanel.setTimespan(Integer.valueOf(tokens[1])); return "Ok"; });
+                case "poll":
+                    return onEdt(() -> { configPanel.setSampleInterval(Double.valueOf(tokens[1])); return "Ok"; });
+                case "redraw":
+                    return onEdt(() -> { configPanel.setRedrawInterval(Double.valueOf(tokens[1])); return "Ok"; });
                 case "channels":
                     return String.join("\n", configPanel.getConfig().getCurvesNames().toArray(new String[0]));
                 case "indexes":
@@ -665,15 +676,6 @@ public class App {
                         names[i] = String.valueOf(indexes.get(i));
                     }
                     return String.join("\n", names);
-                case "span":
-                    configPanel.setTimespan(Integer.valueOf(tokens[1]));
-                    return "Ok";
-                case "poll":
-                    configPanel.setSampleInterval(Double.valueOf(tokens[1]));
-                    return "Ok";
-                case "redraw":
-                    configPanel.setRedrawInterval(Double.valueOf(tokens[1]));
-                    return "Ok";
                 default:
                     return "Invalid command";
             }
@@ -689,7 +691,7 @@ public class App {
                 handler.setLevel(level);
             }
         }
-        Logger.getLogger("").setLevel(level);
+        Logger.getLogger(ROOT_LOGGER).setLevel(level);
         if (!System.getProperties().containsKey("CA_LIBRARY_LOG_LEVEL")) {
             System.getProperties().put("CA_LIBRARY_LOG_LEVEL", level.toString());
         }

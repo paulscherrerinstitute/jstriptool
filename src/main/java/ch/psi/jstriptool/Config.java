@@ -23,7 +23,8 @@ public class Config {
     public static final String EXTENSION = "stp";
     public static final String VERSION = "1.2";
     public static final int MAX_NUMBER_PLOTS = 10;
-    public static final double MIN_SAMPLE_INTEVAL = 0.001;
+    public static final double MIN_SAMPLE_INTERVAL = 0.01;
+    public static final double MIN_BLOCKING_INTERVAL = 0.1;
 
     public enum SamplingMode{
         POLLING,
@@ -506,7 +507,7 @@ public class Config {
         if ((sampleInterval<=0) && !App.isBlocking()) {
             return 0;
         }
-        return Math.max(sampleInterval, MIN_SAMPLE_INTEVAL);
+        return Math.max(sampleInterval, App.isBlocking() ? MIN_BLOCKING_INTERVAL : MIN_SAMPLE_INTERVAL);
     }
 
 

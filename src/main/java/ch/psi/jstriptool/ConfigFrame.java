@@ -368,7 +368,7 @@ public class ConfigFrame extends javax.swing.JFrame {
                 if (!file.getName().contains(".")) {
                     file = new File(file.getPath() + "." + Config.EXTENSION);
                 }
-                if (SwingUtils.showOption(this, "Overwrite", "File " + file.getName() + " already exists.\nDo you want to overwrite it?", SwingUtils.OptionType.YesNo) != SwingUtils.OptionResult.Yes) {
+                if (file.exists() && SwingUtils.showOption(this, "Overwrite", "File " + file.getName() + " already exists.\nDo you want to overwrite it?", SwingUtils.OptionType.YesNo) != SwingUtils.OptionResult.Yes) {
                     return;
                 }     
                 save(file);

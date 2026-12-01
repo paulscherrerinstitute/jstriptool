@@ -93,19 +93,20 @@ public class GraphPanel extends javax.swing.JPanel {
             Channel pv = new Channel(c.name) {
                 protected void onConnected() {
                     series.setConnected(true);
-                    if (!blocking) {
-                        if (c.isEnabled()) {
-                            updateAsync(this);
-                        }
-                        setMonitor((value) -> {
-                            addValue(this, value);
-                        });
+                    if (!blocking && c.isEnabled()) {
+                        updateAsync(this);
                     }
                 }
-                protected void onDisconnected() {
-                    series.setConnected(false);
+                protected void onDisconnected() {                   
+                    if (App.timeMode.isLocalTime()) {
+                        addValue(this, ChannelValue.empty());   //Removes flat line
+                    }                    
+                     series.setConnected(false);
                 }
             };
+            if (!blocking) {
+                pv.setMonitor(value -> addValue(pv, value));
+            }            
             putCache(pv, null);
             synchronized (channels) {
                 channels.add(pv);
@@ -122,7 +123,7 @@ public class GraphPanel extends javax.swing.JPanel {
             }
          }
     }
-    
+
     /** MONITOR mode: many events arriving together produce a single sample. */
     private void scheduleSample() {
         var scheduler = sampleScheduler;
@@ -381,18 +382,18 @@ public class GraphPanel extends javax.swing.JPanel {
         if (redrawTimer != null) {
             redrawTimer.stop();
             redrawTimer = null;
-        }      
-
+        }
         synchronized (channels) {
             for (Channel channel: channels) {
                 channel.close();
             }
             channels.clear();
         }
-        
         synchronized (valueLock) {
             valueQueue.clear();
-        }  
+        }
+        sampleScheduled.set(false);
+        plotScheduled.set(false);
         
         numberOfSeries = 0;
         clearCache();
