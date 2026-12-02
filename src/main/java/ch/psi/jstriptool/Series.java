@@ -23,6 +23,7 @@ public final class Series {
 
     int precision;
     boolean logarithmic;
+    private volatile boolean connected;
 
     public Series(String name) {
         setName((name == null) ? "" : name);
@@ -203,9 +204,7 @@ public final class Series {
             return getPlot().getActiveSeriesIndex() == getIndex();
         }
         return false;
-    }
-
-    private boolean connected;
+    }   
 
     public void setConnected(boolean connected) {
         this.connected = connected;

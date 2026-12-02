@@ -35,7 +35,7 @@ public class GraphPanel extends javax.swing.JPanel {
     final Object cacheLock = new Object();
     private Map<Channel, ChannelValue> cache = new HashMap<>();    
     Timer redrawTimer;
-    ScheduledExecutorService sampleScheduler;
+    volatile ScheduledExecutorService sampleScheduler;
     final List<Channel> channels = new ArrayList<>();    
     volatile Config config;
     int numberOfSeries;
@@ -459,7 +459,9 @@ public class GraphPanel extends javax.swing.JPanel {
                 }
                 if (App.timeMode.isLocalTime() && !value) {
                     addValue(channel, ChannelValue.empty());
-                    updateValues();
+                    if (!blocking) {
+                        updateValues();
+                    }
                 }
                 config.curves[index].plotStatus = value;
                 plotPanel.series.get(index).setLineExtension(value);

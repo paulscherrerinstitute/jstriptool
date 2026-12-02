@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
 import java.util.EventObject;
+import java.util.logging.Logger;
 import javax.swing.AbstractCellEditor;
 import javax.swing.JColorChooser;
 import javax.swing.JLabel;
@@ -377,6 +378,13 @@ public class ConfigPanel extends javax.swing.JPanel {
         }
         return null;
     }
+    
+    public String getChannel(int row) {
+        if ((row>=0) && (row<modelSeries.getRowCount())) {
+            return (String)modelSeries.getValueAt(row, 0);
+        }
+        return null;
+    }    
 
     public void setChannelRange(int index, double min, double max) throws Exception {
         if ((index < 0) || (index >= modelSeries.getRowCount())) {
@@ -405,6 +413,28 @@ public class ConfigPanel extends javax.swing.JPanel {
         }
         modelSeries.setValueAt(value, index, COLUMN_MAX);
     }
+    
+    public void setPrecision(int index, Integer value) throws Exception {
+        if ((index < 0) || (index >= modelSeries.getRowCount())) {
+            throw new Exception("Invalid channel index");
+        }
+        modelSeries.setValueAt(value, index, COLUMN_PREC);
+    }    
+
+    public void setUnits(int index, String value) throws Exception {
+        if ((index < 0) || (index >= modelSeries.getRowCount())) {
+            throw new Exception("Invalid channel index");
+        }
+        modelSeries.setValueAt(value, index, COLUMN_UNITS);
+    }    
+
+    public void setDesc(int index, String value) throws Exception {
+        if ((index < 0) || (index >= modelSeries.getRowCount())) {
+            throw new Exception("Invalid channel index");
+        }
+        modelSeries.setValueAt(value, index, COLUMN_DESC);
+    }    
+
 
     public void setChannelLog(int index, boolean value) throws Exception {
         if ((index < 0) || (index >= modelSeries.getRowCount())) {
@@ -464,6 +494,18 @@ public class ConfigPanel extends javax.swing.JPanel {
         updateWindow();
     }
 
+    public void updateMetadata(int index, ChannelMetadata metadata){
+        try {            
+            if ((index>=0) && (index<modelSeries.getRowCount())) {
+                setChannelRange(index, metadata.low(), metadata.high());
+                setDesc(index, metadata.description());
+                setPrecision(index, metadata.precision());        
+                setUnits(index, metadata.units());
+            }
+        } catch (Exception ex) {
+            Logger.getLogger(ConfigPanel.class.getName()).warning(() -> "Error updating metadata of - " + getChannel(index) + ": "+ ex);
+        }
+    }
 
     void clear() {
         config = App.defaultConfig == null ? new Config() : App.defaultConfig.clone();
@@ -1253,12 +1295,12 @@ public class ConfigPanel extends javax.swing.JPanel {
                             var editor = tableSeries.getCellEditor();
                             if (editor != null){
                                 editor.cancelCellEditing();
-                            }                                                        
-                            modelSeries.setValueAt(metadata.precision(), row, 3);
-                            modelSeries.setValueAt(metadata.low(), row, 4);
-                            modelSeries.setValueAt(metadata.high(), row, 5);
-                            modelSeries.setValueAt(metadata.units(), row, 6);
-                            modelSeries.setValueAt(metadata.description(), row, 7);
+                            }                                                          
+                            modelSeries.setValueAt(metadata.precision(), row, COLUMN_PREC);
+                            modelSeries.setValueAt(metadata.low(), row, COLUMN_MIN);
+                            modelSeries.setValueAt(metadata.high(), row, COLUMN_MAX);
+                            modelSeries.setValueAt(metadata.units(), row, COLUMN_UNITS);
+                            modelSeries.setValueAt(metadata.description(), row, COLUMN_DESC);
                         }
                     } catch (Exception ex) {
                         SwingUtils.showException(ConfigPanel.this, ex);

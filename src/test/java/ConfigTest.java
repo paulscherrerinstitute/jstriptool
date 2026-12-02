@@ -226,7 +226,7 @@ public class ConfigTest {
         c.load(new String[]{"A", "B"});
         assertEquals(Arrays.asList("A", "B"), c.getCurvesNames());
         assertEquals(20 * 60, c.timespan);
-        assertEquals(Boolean.TRUE, c.curves[0].plotStatus);
+        assertEquals(Boolean.FALSE, c.curves[0].plotStatus); //False until metadata is read
     }
 
     @Test
@@ -256,6 +256,7 @@ public class ConfigTest {
         App.simulated = true;
         Config c = new Config();
         c.load("A  B".split(" ")); // -> ["A", "", "B"]
+        assertEquals(2, c.getNumberCurves());
         assertEquals(Arrays.asList("A", "B"), c.getCurvesNames());
     }
 
@@ -274,7 +275,7 @@ public class ConfigTest {
         Config c = new Config();
         c.sampleInterval = 0.0001;
         assertEquals(SamplingMode.POLLING, c.getSamplingMode());
-        assertEquals(Config.MIN_SAMPLE_INTEVAL, c.getSamplingInterval(), 0.0);
+        assertEquals(Config.MIN_SAMPLE_INTERVAL, c.getSamplingInterval(), 0.0);
     }
 
     @Test
@@ -283,7 +284,7 @@ public class ConfigTest {
         Config c = new Config();
         c.sampleInterval = 0;
         assertEquals(SamplingMode.POLLING, c.getSamplingMode());
-        assertEquals(Config.MIN_SAMPLE_INTEVAL, c.getSamplingInterval(), 0.0);
+        assertEquals(Config.MIN_BLOCKING_INTERVAL, c.getSamplingInterval(), 0.0);
     }
 
     // ---------------------------------------------------------------- clone

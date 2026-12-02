@@ -8,7 +8,7 @@ if [ -x "\$JAVA_HOME/bin/java" ]; then
 else
     JAVA_DIR=\$(
         ls -d /usr/lib/jvm/java-* /usr/lib/jvm/jre-* 2>/dev/null \
-        | grep -E '/(java|jre)-([9]|[1-9][0-9]+)' \
+        | grep -E '/(java|jre)-(2[1-9]|[3-9][0-9]|[1-9][0-9]{2,})' \
         | sort -V \
         | tail -n 1
     )

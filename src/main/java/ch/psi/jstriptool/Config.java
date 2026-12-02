@@ -10,9 +10,11 @@ import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
+import javax.swing.SwingWorker;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -165,9 +167,10 @@ public class Config {
     List<String> getCurvesNames() {
         List<String> ret = new ArrayList<>();
         for (int i = 0; i < MAX_NUMBER_PLOTS; i++) {
-            if (curves[i] != null) {
-                ret.add(curves[i].name);
+            if (curves[i] == null) {
+                break;
             }
+            ret.add(curves[i].name);
         }
         return ret;
     }
@@ -315,38 +318,40 @@ public class Config {
                             break;
                         case "Curve":
                             index = Integer.valueOf(code[2]);
-                            if (curves[index] == null) {
-                                curves[index] = new Curve();
+                            if ((index>=0) && (index<curves.length)){
+                                if (curves[index] == null) {
+                                    curves[index] = new Curve();
+                                }
+                                switch (code[3]) {
+                                    case "Name":
+                                        curves[index].name = arg;
+                                        break;
+                                    case "Units":
+                                        curves[index].units = arg;
+                                        break;
+                                    case "Comment":
+                                        curves[index].comment = arg;
+                                        break;
+                                    case "Precision":
+                                        curves[index].precision = parseInt(pars, 0);
+                                        break;
+                                    case "Min":
+                                        curves[index].min = parseDouble(pars, 0);
+                                        break;
+                                    case "Max":
+                                        curves[index].max = parseDouble(pars, 0);
+                                        break;
+                                    case "Scale":
+                                        curves[index].scale = (parseInt(pars, 0) == 1)
+                                                ? Scale.logarithmic
+                                                : Scale.linear;
+                                        break;
+                                    case "PlotStatus":
+                                        curves[index].plotStatus = (parseInt(pars, 0) == 0) ? false : true;
+                                        break;
+                                }
+                                break;
                             }
-                            switch (code[3]) {
-                                case "Name":
-                                    curves[index].name = arg;
-                                    break;
-                                case "Units":
-                                    curves[index].units = arg;
-                                    break;
-                                case "Comment":
-                                    curves[index].comment = arg;
-                                    break;
-                                case "Precision":
-                                    curves[index].precision = parseInt(pars, 0);
-                                    break;
-                                case "Min":
-                                    curves[index].min = parseDouble(pars, 0);
-                                    break;
-                                case "Max":
-                                    curves[index].max = parseDouble(pars, 0);
-                                    break;
-                                case "Scale":
-                                    curves[index].scale = (parseInt(pars, 0) == 1)
-                                            ? Scale.logarithmic
-                                            : Scale.linear;
-                                    break;
-                                case "PlotStatus":
-                                    curves[index].plotStatus = (parseInt(pars, 0) == 0) ? false : true;
-                                    break;
-                            }
-                            break;
                     }
                     break;
             }
@@ -357,7 +362,9 @@ public class Config {
     }
 
     public void open(File file) throws IOException {
-        //for (Charset cs : Charset.availableCharsets().values()){
+        for (int i = 0; i < curves.length; i++) {
+           curves[i] = null;
+        }        //for (Charset cs : Charset.availableCharsets().values()){
         for (Charset cs : new Charset[]{StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1}) {
             try (Stream<String> lines = Files.lines(file.toPath(), cs)) {
                 try {
@@ -371,6 +378,14 @@ public class Config {
                         return;
                     }
                 }
+            } finally {
+                //Truncate at null: do not support empty slots
+                for (int i = 0; i < curves.length; i++) {
+                    if (curves[i] == null) {
+                        Arrays.fill(curves, i, curves.length, null);
+                        break;
+                    }
+                }                
             }
         }
     }
@@ -379,25 +394,36 @@ public class Config {
         for (int i = 0; i < curves.length; i++) {
            curves[i] = null;
         }
-        
-        //TODO: Channel loading is blocking, but must conclude before GraphPanel.start
         timespan = 20 * 60;
-        for (int i = 0; i < Math.min(channels.length, MAX_NUMBER_PLOTS) ; i++) {
-            if ((channels[i] != null) && !channels[i].isBlank()) {
-                curves[i] = new Curve();
+        if (channels!=null){
+            //Clear null and blank values
+            channels = Arrays.stream(channels)
+                    .filter(s -> s != null && !s.isBlank())
+                    .toArray(String[]::new);        
+
+            for (int i = 0; i < Math.min(channels.length, MAX_NUMBER_PLOTS) ; i++) {
                 String channelName = channels[i].trim();
+                curves[i] = new Curve();                
                 curves[i].name = channelName;
-                try {
-                    ChannelMetadata metadata = Channel.readMetadata(channelName);
-                    curves[i].min = metadata.low();
-                    curves[i].max = metadata.high();
-                    curves[i].comment = metadata.description();
-                    curves[i].precision = metadata.precision();
-                    curves[i].units = metadata.units();
-                    curves[i].plotStatus = true;
-                } catch (Exception ex) {
-                    curves[i].plotStatus = false;
-                }
+                int index = i;
+                SwingWorker<ChannelMetadata, Void> worker = new SwingWorker<>() {
+                    @Override
+                    protected ChannelMetadata doInBackground() throws Exception {
+                        return Channel.readMetadata(channelName);
+                    }
+                    @Override
+                    protected void done() {
+                        try {
+                            ChannelMetadata metadata = get();
+                            App.getConfigPanel().updateMetadata(index, metadata);
+                            curves[index].plotStatus = true;
+                        } catch (Exception ex) {
+                            Logger.getLogger(Config.class.getName()).warning(() -> "Error reading metadata of - " + curves[index].name + ": "+ ex);
+                        }                      
+                    }
+                };            
+                worker.execute();               
+                curves[i].plotStatus = false;
             }
         }
     }
@@ -473,6 +499,9 @@ public class Config {
                 if (curves[i].plotStatus != null) {
                     write(out, "Strip.Curve." + i + ".PlotStatus ", curves[i].plotStatus ? 1 : 0);
                 }
+            }
+            if (out.checkError()) {
+                throw(new IOException("Error writing to file"));
             }
         }
     }

@@ -40,9 +40,9 @@ public class Channel implements AutoCloseable {
 
     public static Context getCa() {
         synchronized (CLIENT_LOCK) {
-            if (!App.isSimulated()) {
-                Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS CA context");
+            if (!App.isSimulated()) {                
                 if (ca == null) {
+                    Logger.getLogger(GraphFrame.class.getName()).fine("Creating EPICS CA context");
                     ca = new Context(App.getCaProperties());
                 }
             }

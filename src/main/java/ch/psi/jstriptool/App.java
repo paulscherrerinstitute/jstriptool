@@ -11,6 +11,7 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.net.URISyntaxException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
@@ -181,11 +182,9 @@ public class App {
         return defaultConfig;
     }
 
-    public static File getJarFile() {
-        return new java.io.File(App.class.getProtectionDomain()
-                .getCodeSource()
-                .getLocation()
-                .getPath());
+    public static File getJarFile() throws URISyntaxException {
+        var location = App.class.getProtectionDomain().getCodeSource().getLocation();
+        return Paths.get(location.toURI()).toFile();
     }
 
     public static String getApplicationVersion() {
@@ -487,10 +486,10 @@ public class App {
                     } catch (IOException ex){      
                         System.out.println("Error opening defaults file - " + defaultConfigFile + ": " + ex);                        
                     }
+                    break;
                 } else {
                     System.out.println("Default file not found: " + filename);
                 }
-                break;
             }
         }
 
