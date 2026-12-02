@@ -226,7 +226,7 @@ public class ConfigTest {
         c.load(new String[]{"A", "B"});
         assertEquals(Arrays.asList("A", "B"), c.getCurvesNames());
         assertEquals(20 * 60, c.timespan);
-        assertEquals(Boolean.FALSE, c.curves[0].plotStatus); //False until metadata is read
+        assertEquals(Boolean.TRUE, c.curves[0].plotStatus);
     }
 
     @Test

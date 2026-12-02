@@ -11,7 +11,11 @@ import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
 import java.text.DecimalFormat;
+import java.util.ArrayList;
 import java.util.EventObject;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import javax.swing.AbstractCellEditor;
 import javax.swing.JColorChooser;
@@ -37,6 +41,7 @@ public class ConfigPanel extends javax.swing.JPanel {
     volatile boolean updatingSpinners;
     volatile boolean updatingChannel;
     volatile boolean updatingRange;
+    volatile int addChannelCounter;
 
     final int COLUMN_NAME = 0;
     final int COLUMN_ENABLED = 1;
@@ -138,7 +143,7 @@ public class ConfigPanel extends javax.swing.JPanel {
     }
 
     protected void updateButtons() {
-        boolean editing = !updatingChannel;        
+        boolean editing = !updatingChannel && (addChannelCounter==0);        
         int rows = modelSeries.getRowCount();
         int cur = tableSeries.getSelectedRow();
         buttonUp.setEnabled((rows > 0) && (cur > 0) && editing);
@@ -337,25 +342,28 @@ public class ConfigPanel extends javax.swing.JPanel {
         if (modelSeries.getRowCount() >= Config.MAX_NUMBER_PLOTS) {
             throw new Exception("Maximum number of plots reached: " + Config.MAX_NUMBER_PLOTS);
         }
-        
+        final var config  = App.getConfig();
         SwingWorker<ChannelMetadata, Void> worker = new SwingWorker<>() {
             @Override
             protected ChannelMetadata doInBackground() throws Exception {
                 return Channel.readMetadata(channelName);
             }
             @Override
-            protected void done() {
+            protected void done() {                
                 try {              
+                    if (config  != App.getConfig()){                    
+                        return; //config changed meanwhile
+                    }                    
                     addChannel(channelName, get());                    
                 } catch (Exception ex) {
                     SwingUtils.showException(ConfigPanel.this, ex);
                 } finally {
-                    updatingChannel=false;
+                    addChannelCounter--;
                     updateButtons();                    
                 }                        
             }
         };
-        updatingChannel=true;
+        addChannelCounter++;
         updateButtons();
         worker.execute();                        
     }
@@ -385,11 +393,8 @@ public class ConfigPanel extends javax.swing.JPanel {
         }
         return null;
     }    
-
-    public void setChannelRange(int index, double min, double max) throws Exception {
-        if ((index < 0) || (index >= modelSeries.getRowCount())) {
-            throw new Exception("Invalid channel index");
-        }
+    
+    void updateRange(int index, Object min, Object max){
         updatingRange = true;
         try {
             modelSeries.setValueAt(min, index, COLUMN_MIN);
@@ -397,7 +402,23 @@ public class ConfigPanel extends javax.swing.JPanel {
         } finally {
             updatingRange = false;
         }
-        if (isPlotRunning()) App.getGraphPanel().setRange(index, min, max);   // one atomic update
+    }
+
+    public void setChannelRange(int index, double min, double max) throws Exception {
+        if ((index < 0) || (index >= modelSeries.getRowCount())) {
+            throw new Exception("Invalid channel index");
+        }
+        Object curMin = modelSeries.getValueAt(index, COLUMN_MIN);
+        Object curMax = modelSeries.getValueAt(index, COLUMN_MAX);
+        updateRange(index, min, max);
+        try {
+            if (isPlotRunning()) {
+                App.getGraphPanel().setRange(index, min, max);   // one atomic update
+            }
+        } catch (Exception ex) {
+            updateRange(index, curMin, curMax);
+            throw ex;
+        }
     }
 
     public void setChannelMin(int index, double value) throws Exception {
@@ -474,7 +495,11 @@ public class ConfigPanel extends javax.swing.JPanel {
         if (value <= 0) {
             throw new Exception("Invalid value");
         }
-        App.getGraphPanel().setTimespan(value);
+        if (isPlotStarted()){
+            App.getGraphPanel().setTimespan(value);
+        } else {
+            config.timespan = value;
+        }        
         updateWindow();
     }
 
@@ -482,7 +507,11 @@ public class ConfigPanel extends javax.swing.JPanel {
         if (value < 0) {
             throw new Exception("Invalid value");
         }
-        App.getGraphPanel().setSampleInterval(value);
+        if (isPlotStarted()){
+            App.getGraphPanel().setSampleInterval(value);
+        } else {
+            config.sampleInterval = value;
+        }   
         updateWindow();
     }
 
@@ -490,13 +519,24 @@ public class ConfigPanel extends javax.swing.JPanel {
         if (value <= 0) {
             throw new Exception("Invalid value");
         }
-        App.getGraphPanel().setRedrawInterval(value);
+        if (isPlotStarted()){
+            App.getGraphPanel().setRedrawInterval(value);
+        } else {
+            config.refreshInterval = value;
+        }   
         updateWindow();
     }
 
-    public void updateMetadata(int index, ChannelMetadata metadata){
+    public void updateMetadata(int index, String expectedName, ChannelMetadata metadata){
+        if (!expectedName.equals(getChannel(index))) return;   // rows moved: ignore
+        
         try {            
             if ((index>=0) && (index<modelSeries.getRowCount())) {
+                var editor = tableSeries.getCellEditor();
+                if (editor != null){
+                    editor.cancelCellEditing();
+                }                                                          
+                
                 setChannelRange(index, metadata.low(), metadata.high());
                 setDesc(index, metadata.description());
                 setPrecision(index, metadata.precision());        
@@ -534,15 +574,47 @@ public class ConfigPanel extends javax.swing.JPanel {
         this.file = file;
     }
 
+    private volatile CompletableFuture<Void> metadataLoaded = CompletableFuture.completedFuture(null);
+
     void load(String[] channels) throws Exception {
         clear();
         Config config = App.defaultConfig == null ? new Config() : App.defaultConfig.clone();
-        config.load(channels);
+        config.load(channels);                      // names only, no Swing, no threads
         this.file = null;
         this.config = config;
         updateWindow();
+        loadMetadataAsync(config);
     }
-    
+
+    private void loadMetadataAsync(Config cfg) {
+        List<CompletableFuture<Void>> all = new ArrayList<>();
+        for (int i = 0; i < cfg.getNumberCurves(); i++) {
+            final int index = i;
+            final String name = cfg.curves[i].name;
+            final var finished = new CompletableFuture<Void>();
+            all.add(finished);
+            new SwingWorker<ChannelMetadata, Void>() {
+                @Override protected ChannelMetadata doInBackground() { return Channel.readMetadata(name); }
+                @Override protected void done() {
+                    try {
+                        if (config == cfg) {          // Clear/Open since? then drop the result
+                            updateMetadata(index, name, get());
+                        }
+                    } catch (Exception ex) {
+                        Logger.getLogger(ConfigPanel.class.getName()).warning(() -> "Metadata of " + name + ": " + ex);
+                    } finally {
+                        finished.complete(null);
+                    }
+                }
+            }.execute();
+        }
+        metadataLoaded = CompletableFuture.allOf(all.toArray(new CompletableFuture[0]));
+    }
+
+    /** Never call from the EDT. */
+    void awaitMetadata(long timeoutMs) {
+        try { metadataLoaded.get(timeoutMs, TimeUnit.MILLISECONDS); } catch (Exception ignored) { }
+    }    
     
 
     /**
@@ -1290,18 +1362,8 @@ public class ConfigPanel extends javax.swing.JPanel {
                 @Override
                 protected void done() {
                     try {             
-                        if (channelName.equals(getSelectedChannel())){
-                            var metadata = get();
-                            var editor = tableSeries.getCellEditor();
-                            if (editor != null){
-                                editor.cancelCellEditing();
-                            }                                                          
-                            modelSeries.setValueAt(metadata.precision(), row, COLUMN_PREC);
-                            modelSeries.setValueAt(metadata.low(), row, COLUMN_MIN);
-                            modelSeries.setValueAt(metadata.high(), row, COLUMN_MAX);
-                            modelSeries.setValueAt(metadata.units(), row, COLUMN_UNITS);
-                            modelSeries.setValueAt(metadata.description(), row, COLUMN_DESC);
-                        }
+                        var metadata = get();
+                        updateMetadata(row, channelName, metadata);
                     } catch (Exception ex) {
                         SwingUtils.showException(ConfigPanel.this, ex);
                     }finally{

@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.epics.ca.Context;
 import org.epics.ca.data.Graphic;
@@ -138,6 +139,7 @@ public class Channel implements AutoCloseable {
                 });
             }                
         }
+        Logger.getLogger(Channel.class.getName()).finer(() -> "Created channel: " + name);
     }
 
     private void connected(Throwable ex) {
@@ -196,7 +198,7 @@ public class Channel implements AutoCloseable {
                 });
             }
         } catch (Exception ex) {
-            System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+            Logger.getLogger(Channel.class.getName()).log(Level.SEVERE, (String) null, ex);            
         }
     }
 
@@ -207,7 +209,7 @@ public class Channel implements AutoCloseable {
                 try {
                     return Protocol.valueOf(protocol.toUpperCase());
                 } catch (Exception ex) {
-                    System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, "Invalid protocol in channel: " + channel);
+                    Logger.getLogger(Channel.class.getName()).severe("Invalid protocol in channel: " + channel);
                 }
             }
         }
@@ -243,22 +245,23 @@ public class Channel implements AutoCloseable {
     }
 
     public CompletableFuture<ChannelValue> getAsync() {
-        if (channel == null) {
-            return CompletableFuture.failedFuture(new IllegalStateException("Channel was not created: " + name));
+        try{
+            if (channel == null) {
+                return CompletableFuture.failedFuture(new IllegalStateException("Channel was not created: " + name));
+            }
+            if (channel instanceof org.epics.ca.Channel ch) {
+                return ch.getAsync(Timestamped.class).thenApply(value -> {
+                    return ChannelValue.fromCa((Timestamped) value);
+                });
+            } else if (channel instanceof PVAChannel ch) {
+                return ch.read("field(value,alarm,timeStamp)").thenApply(value -> {
+                    return ChannelValue.fromPva(value);
+                });
+            }
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Unsupported channel type: " + channel.getClass().getName()));
+        } catch (Exception ex) {
+            return CompletableFuture.failedFuture(ex);
         }
-        if (channel instanceof org.epics.ca.Channel ch) {
-            return ch.getAsync(Timestamped.class).thenApply(value -> {
-                return ChannelValue.fromCa((Timestamped) value);
-            });
-        } else if (channel instanceof PVAChannel ch) {
-            return ch.read("field(value,alarm,timeStamp)").thenApply(value -> {
-                return ChannelValue.fromPva(value);
-            });
-
-        }
-        return CompletableFuture.failedFuture(
-                new IllegalArgumentException(
-                        "Unsupported channel type: " + channel.getClass().getName()));
     }
 
     public ChannelMetadata metadata() {
@@ -271,7 +274,7 @@ public class Channel implements AutoCloseable {
                     channelDesc.connectAsync().get(App.timeout, TimeUnit.MILLISECONDS);
                     desc = channelDesc.getAsync().get(App.timeout, TimeUnit.MILLISECONDS);
                 }catch(Exception ex){
-                    Logger.getLogger(Channel.class.getName()).warning(() -> "Error reading channel " + name + " description: " + ex);
+                    Logger.getLogger(Channel.class.getName()).fine(() -> "Error reading channel " + name + " description: " + ex);
                 }
                 return ChannelMetadata.fromCa(g, desc);
             } else if (channel instanceof PVAChannel ch) {                          
@@ -298,20 +301,24 @@ public class Channel implements AutoCloseable {
     public void close() {
         if (!closed) {
             try {
-            Logger.getLogger(Channel.class.getName()).fine(() -> "Closed channel: " + name);
+            Logger.getLogger(Channel.class.getName()).finer(() -> "Closed channel: " + name);
             closed = true;
             consumer = null;
             synchronized (this) {
-                try { 
-                    if (monitorHandle != null) {
+                if (monitorHandle != null) {
+                    try {
                         monitorHandle.close();
+                    } catch (Exception ex) {
+                        Logger.getLogger(Channel.class.getName()).fine(() -> "Error closing old monitor of " + name + ": " + ex);
                     }
-                } catch (Exception ignored) { }
-                monitorHandle = null;
+                    monitorHandle = null;
+                }
             }
-            channel.close();
+            if (channel != null){
+                channel.close();
+            }
             } catch (Exception ex) {
-                System.getLogger(Channel.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+                Logger.getLogger(Channel.class.getName()).log(Level.SEVERE, (String) null, ex);                
             }
         }
     }

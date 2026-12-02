@@ -66,8 +66,8 @@ public class App {
         }
     }    
     
-    public static final String ROOT_LOGGER = "ch.psi";
-    
+    private static final Logger ROOT_LOGGER = Logger.getLogger("ch.psi");
+        
 
     private static String[] arguments;
     private static Properties caProperties;
@@ -572,20 +572,6 @@ public class App {
                         configFrame.setVisible(true);
                         configFrame.setLocationRelativeTo(null);
                     }
-
-                    for (String cmd : App.getArgumentValues("cmd")) {
-                        for (String statement : cmd.split(";")) {
-                            statement = statement.trim();
-                            if (!statement.isBlank()) {
-                                try {
-                                    System.out.println("Executing command: " + statement);
-                                    executeStatement(statement);
-                                } catch (Exception ex) {
-                                    Logger.getLogger(App.class.getName()).log(Level.SEVERE, null, ex);
-                                }
-                            }
-                        }
-                    }
                 } catch (Throwable t) {
                     Logger.getLogger(App.class.getName()).log(Level.SEVERE, "Startup failed", t);
                 } finally {
@@ -595,6 +581,29 @@ public class App {
         });
 
         startLock.await();
+
+        // Serial, on the main thread. Blocking work (metadata reads) stays off the EDT;
+        // each statement marshals only its Swing part through onEdt().
+        if (isChannelList) {
+            ConfigPanel panel = getConfigPanel();
+            if (panel != null) {
+                panel.awaitMetadata(5000);          // -l: let the asynchronous metadata land first
+            }
+        }
+
+        for (String cmd : getArgumentValues("cmd")) {
+            for (String statement : cmd.split(";")) {
+                statement = statement.trim();
+                if (!statement.isBlank()) {
+                    try {
+                        System.out.println("Executing command: " + statement);
+                        executeStatement(statement);
+                    } catch (Exception ex) {
+                        Logger.getLogger(App.class.getName()).log(Level.SEVERE, "Command failed: " + statement, ex);
+                    }
+                }
+            }
+        }
         
         if (hasArgument("cli")) {
             //Run console        
@@ -610,20 +619,16 @@ public class App {
                     if (line == null) {
                         break;
                     }
-                    String statement = line;
-                    SwingUtilities.invokeAndWait(() -> {
-                        try {
-                            Object ret = executeStatement(statement);
-                            if (ret != null) {
-                                System.out.println(ret);
-                            }
-                        } catch (Exception ex) {
-                            ex.printStackTrace();
-                        }                        
-                    });                   
+                    try {
+                        Object ret = executeStatement(line);        // no invokeAndWait wrapper
+                        if (ret != null) System.out.println(ret);
+                    } catch (Exception ex) {
+                        ex.printStackTrace();
+                    }
                 }
             }
         }
+
         Logger.getLogger(App.class.getName()).info("Application initialized");
     }
     
@@ -667,14 +672,10 @@ public class App {
                 case "redraw":
                     return onEdt(() -> { configPanel.setRedrawInterval(Double.valueOf(tokens[1])); return "Ok"; });
                 case "channels":
-                    return String.join("\n", configPanel.getConfig().getCurvesNames().toArray(new String[0]));
+                    return onEdt(() -> String.join("\n", configPanel.getConfig().getCurvesNames().toArray(new String[0])));
                 case "indexes":
-                    List<Integer> indexes = configPanel.getConfig().getCurvesIndexes();
-                    String[] names = new String[indexes.size()];
-                    for (int i = 0; i < names.length; i++) {
-                        names[i] = String.valueOf(indexes.get(i));
-                    }
-                    return String.join("\n", names);
+                    return onEdt(() -> configPanel.getConfig().getCurvesIndexes().stream()
+                            .map(String::valueOf).collect(java.util.stream.Collectors.joining("\n")));
                 default:
                     return "Invalid command";
             }
@@ -690,7 +691,7 @@ public class App {
                 handler.setLevel(level);
             }
         }
-        Logger.getLogger(ROOT_LOGGER).setLevel(level);
+        ROOT_LOGGER.setLevel(level);
         if (!System.getProperties().containsKey("CA_LIBRARY_LOG_LEVEL")) {
             System.getProperties().put("CA_LIBRARY_LOG_LEVEL", level.toString());
         }

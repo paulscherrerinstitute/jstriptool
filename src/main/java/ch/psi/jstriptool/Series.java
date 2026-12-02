@@ -3,6 +3,7 @@ package ch.psi.jstriptool;
 import ch.psi.jstriptool.Config.Curve;
 import ch.psi.jstriptool.PlotPanel.SeriesInfo;
 import java.awt.Color;
+import java.util.logging.Logger;
 
 /**
  *
@@ -37,7 +38,14 @@ public final class Series {
     public Series(String name, Color color, int precision, double min, double max) {
         this(name, color);
         setPrecision(precision);
-        setRange(min, max);
+        
+        if (isValidRange(min,max)){
+            setRange(min, max);
+        } else {
+            Logger.getLogger(Series.class.getName()).warning("Series " + name + " has invalid range - fall back to auto-range");
+            setAutoRange();
+        }                        
+        
     }
 
     public Series(String name, Color color, int precision, double min, double max, String units) {
@@ -117,13 +125,17 @@ public final class Series {
         assertValidRange(min,max);            
         rangeMin = min;
         rangeMax = max;
-        if (getIndex() >= 0) {
+        if (getIndex() >= 0) {            
             if (isAutoRange(min ,max)) {
                 getPlot().setAxisAutoScale(getIndex());                
             } else {
                 getPlot().setAxisScale(getIndex(), getRangeMin(), getRangeMax());
             }
         }
+    }
+    
+    public void setAutoRange() {                
+        setRange(Double.NaN, Double.NaN);
     }
     
     public boolean isAutoRange() {

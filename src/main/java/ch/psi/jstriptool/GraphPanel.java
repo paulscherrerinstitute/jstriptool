@@ -283,7 +283,13 @@ public class GraphPanel extends javax.swing.JPanel {
         sampleScheduler = Executors.newSingleThreadScheduledExecutor();
         if (cfg.getSamplingMode() == Config.SamplingMode.POLLING) {
             long period = (long) (cfg.getSamplingInterval() * 1000);
-            sampleScheduler.scheduleAtFixedRate(this::updateValues, triggerImmediately ? 0 : period, period, TimeUnit.MILLISECONDS);
+            if (blocking){
+                sampleScheduler.scheduleWithFixedDelay(this::updateValues, triggerImmediately ? 0 : period, period, TimeUnit.MILLISECONDS);
+            } else {
+                sampleScheduler.scheduleAtFixedRate(this::updateValues, triggerImmediately ? 0 : period, period, TimeUnit.MILLISECONDS);
+            }
+        } else {
+            scheduleSample();
         }
         // MONITOR: the executor is used on demand by scheduleSample()
     }
@@ -337,8 +343,6 @@ public class GraphPanel extends javax.swing.JPanel {
             Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error updating plot: " + ex);
         }
     }
-
-    int counterSample;
 
     void plotValues() {
         try {
@@ -437,6 +441,8 @@ public class GraphPanel extends javax.swing.JPanel {
             channel.getAsync().handle((value, ex) -> {
                 if (ex == null) {
                     addValue(channel, value);
+                } else {
+                    Logger.getLogger(GraphPanel.class.getName()).fine(() -> "Error updating channel: " + ex);
                 }
                 return value;
             });

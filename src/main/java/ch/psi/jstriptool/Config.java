@@ -362,31 +362,34 @@ public class Config {
     }
 
     public void open(File file) throws IOException {
-        for (int i = 0; i < curves.length; i++) {
-           curves[i] = null;
-        }        //for (Charset cs : Charset.availableCharsets().values()){
-        for (Charset cs : new Charset[]{StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1}) {
-            try (Stream<String> lines = Files.lines(file.toPath(), cs)) {
-                try {
-                    lines.forEachOrdered(line -> parse(line));
-                    return;
-                } catch (Exception ex) {
-                    if ((ex instanceof UncheckedIOException) && (ex.getCause() instanceof MalformedInputException)) {
-                        System.err.println("Cannot open file using charset: " + cs);
-                    } else {
-                        ex.printStackTrace();
+        try {//for (Charset cs : Charset.availableCharsets().values()){
+            for (Charset cs : new Charset[]{StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1}) {
+                for (int i = 0; i < curves.length; i++) {
+                    curves[i] = null;
+                }
+                try (Stream<String> lines = Files.lines(file.toPath(), cs)) {
+                    try {
+                        lines.forEachOrdered(line -> parse(line));
                         return;
+                    } catch (Exception ex) {
+                        if ((ex instanceof UncheckedIOException) && (ex.getCause() instanceof MalformedInputException)) {
+                            System.err.println("Cannot open file using charset: " + cs);
+                        } else {
+                            ex.printStackTrace();
+                            return;
+                        }
                     }
                 }
-            } finally {
-                //Truncate at null: do not support empty slots
-                for (int i = 0; i < curves.length; i++) {
-                    if (curves[i] == null) {
-                        Arrays.fill(curves, i, curves.length, null);
-                        break;
-                    }
-                }                
             }
+        } finally {
+            // Compact: move non-null slots to the left, preserving order
+            int n = 0;
+            for (Curve curve : curves) {
+                if (curve != null) {
+                    curves[n++] = curve;
+                }
+            }
+            Arrays.fill(curves, n, curves.length, null);
         }
     }
 
@@ -405,25 +408,7 @@ public class Config {
                 String channelName = channels[i].trim();
                 curves[i] = new Curve();                
                 curves[i].name = channelName;
-                int index = i;
-                SwingWorker<ChannelMetadata, Void> worker = new SwingWorker<>() {
-                    @Override
-                    protected ChannelMetadata doInBackground() throws Exception {
-                        return Channel.readMetadata(channelName);
-                    }
-                    @Override
-                    protected void done() {
-                        try {
-                            ChannelMetadata metadata = get();
-                            App.getConfigPanel().updateMetadata(index, metadata);
-                            curves[index].plotStatus = true;
-                        } catch (Exception ex) {
-                            Logger.getLogger(Config.class.getName()).warning(() -> "Error reading metadata of - " + curves[index].name + ": "+ ex);
-                        }                      
-                    }
-                };            
-                worker.execute();               
-                curves[i].plotStatus = false;
+                curves[i].plotStatus = true;                
             }
         }
     }
@@ -451,7 +436,7 @@ public class Config {
             write(out, "StripConfig", version);
             write(out, "Strip.Time.Timespan", timespan);
             write(out, "Strip.Time.NumSamples", numSamples);
-            write(out, "Strip.Time.SampleInterval", getSamplingInterval());
+            write(out, "Strip.Time.SampleInterval", Math.max(sampleInterval, 0));
             write(out, "Strip.Time.RefreshInterval", refreshInterval);
             write(out, "Strip.Color.Background", background);
             write(out, "Strip.Color.Foreground", foreground);
@@ -547,7 +532,7 @@ public class Config {
         Config config = new Config();
         config.timespan = timespan;
         config.numSamples = numSamples;
-        config.sampleInterval = getSamplingInterval();
+        config.sampleInterval = sampleInterval;
         config.refreshInterval = refreshInterval;
         config.foreground = foreground;
         config.background = background;
