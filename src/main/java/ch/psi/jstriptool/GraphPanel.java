@@ -242,18 +242,21 @@ public class GraphPanel extends javax.swing.JPanel {
             if (!started){
                 start();
             } else {
-                Channel[] channels = getChannels();
-                for (int index = 0; index<channels.length; index++) {
-                    if (config.curves[index].isEnabled()){
-                        updateAsync(channels[index]);
-                    }
-                }
+                updateAsync();
             }
         } catch (Exception ex){
             Logger.getLogger(GraphPanel.class.getName()).warning(() -> "Error resetting plot: " + ex);
         }
     }
-    
+
+    void updateAsync(){
+        Channel[] channels = getChannels();
+        for (int index = 0; index<channels.length; index++) {
+            if (config.curves[index].isEnabled()){
+                updateAsync(channels[index]);
+            }
+        }        
+    }
 
     void startRedrawTimer(boolean triggerImmediately) {
         if (redrawTimer != null) {

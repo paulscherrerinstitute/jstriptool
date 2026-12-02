@@ -304,6 +304,7 @@ public class App {
         System.out.println("\t\t\t  span <time in seconds>           (set plot time span)");
         System.out.println("\t\t\t  poll <time in seconds>           (set channel update interval - 0 for monitored)");
         System.out.println("\t\t\t  redraw <time in seconds>         (set plot redraw interval)");
+        System.out.println("\t\t\t  quit                             (quit application)");
         System.out.println("\t\t\tCommands can be entered in the CLI using the same format");
         System.out.println("\nEPICS CA arguments: ");
         for (ProtocolConfiguration.PropertyNames option : ProtocolConfiguration.PropertyNames.values()) {
@@ -676,6 +677,8 @@ public class App {
                 case "indexes":
                     return onEdt(() -> configPanel.getConfig().getCurvesIndexes().stream()
                             .map(String::valueOf).collect(java.util.stream.Collectors.joining("\n")));
+                case "quit":
+                    System.exit(0);
                 default:
                     return "Invalid command";
             }

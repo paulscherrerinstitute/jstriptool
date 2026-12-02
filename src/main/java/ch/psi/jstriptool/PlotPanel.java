@@ -1329,15 +1329,19 @@ public class PlotPanel extends javax.swing.JPanel {
 
     //State
     public void start() {
+        boolean resuming = !started;
         started = true;
-        selectedRenderer = null;
+        if (resuming) {
+            addTerminators();
+            if (App.timeMode == App.TimeMode.SPARSE) {
+                App.getGraphPanel().updateAsync();        
+            }
+        }
         checkSeriesDuration();
     }
 
     public void pause() {
-        addTerminators();
-        started = false;
-        selectedRenderer = null;
+        started = false;        
         checkSeriesDuration();
     }
 
@@ -1416,7 +1420,7 @@ public class PlotPanel extends javax.swing.JPanel {
             }
         }
     }
-
+    
     //////////////
     public ChannelValue getLastItem(int index) {
         return getItem(index, -1);
